@@ -8,11 +8,13 @@ export const LAKE = {
   radiusX: 8.4,
   radiusZ: 7.0,
   surfaceY: 2.12,
+  depth: 2.25,
 } as const;
 
-export const RIVER_START_Z = 13;
+export const RIVER_START_Z = 16;
 export const RIVER_END_Z = MAP_RADIUS - 3;
-export const RIVER_HALF_WIDTH = 0.86;
+export const RIVER_HALF_WIDTH = 0.68;
+export const RIVER_DEPTH = 0.92;
 
 export function riverCenterX(z: number): number {
   const distance = z - RIVER_START_Z;
@@ -30,7 +32,7 @@ export function waterSurfaceAt(x: number, z: number): number | null {
   );
   if (lakeMetric <= 1) return LAKE.surfaceY;
   if (
-    z >= RIVER_START_Z - 2 &&
+    z >= RIVER_START_Z &&
     z <= RIVER_END_Z &&
     Math.abs(x - riverCenterX(z)) <= RIVER_HALF_WIDTH
   ) {
@@ -48,7 +50,7 @@ export function isWaterFootprint(x: number, z: number, margin = 0): boolean {
   const lakeMargin = margin / Math.min(LAKE.radiusX, LAKE.radiusZ);
   if (lakeMetric <= 1 + lakeMargin) return true;
   return (
-    z >= RIVER_START_Z - 2 - margin &&
+    z >= RIVER_START_Z - margin &&
     z <= RIVER_END_Z + margin &&
     Math.abs(x - riverCenterX(z)) <= RIVER_HALF_WIDTH + margin
   );
@@ -202,22 +204,22 @@ export function groundHeightAt(x: number, z: number, seed: number): number {
     terrainY = Math.max(0, baseHeight + microRoll);
   }
 
-  // Shape a shallow bowl so the lake has a submerged bed and a broad natural bank.
+  // Cut a deeper bowl below the lake so its surface reads as water with a real bed.
   const lakeMetric = Math.hypot(
     (x - LAKE.centerX) / LAKE.radiusX,
     (z - LAKE.centerZ) / LAKE.radiusZ,
   );
   const lakeBasin = 1 - smoothstep(1.0, 1.42, lakeMetric);
-  const lakeFloor = LAKE.surfaceY - 1.14;
-  const lakeShore = smoothstep(0.58, 1.0, lakeMetric);
+  const lakeFloor = LAKE.surfaceY - LAKE.depth;
+  const lakeShore = smoothstep(0.38, 0.98, lakeMetric);
   const lakeBedProfile = lakeFloor + (LAKE.surfaceY - lakeFloor) * lakeShore;
   terrainY += (lakeBedProfile - terrainY) * lakeBasin;
 
   // A narrow, sloped channel feeds out of the lake and follows the procedural hillside.
-  if (z >= RIVER_START_Z - 3 && z <= RIVER_END_Z + 3) {
+  if (z >= RIVER_START_Z - 0.4 && z <= RIVER_END_Z + 3) {
     const riverDistance = Math.abs(x - riverCenterX(z));
     const riverBed = 1 - smoothstep(RIVER_HALF_WIDTH + 0.12, 2.55, riverDistance);
-    const riverFloor = riverSurfaceHeightAt(z) - 0.52;
+    const riverFloor = riverSurfaceHeightAt(z) - RIVER_DEPTH;
     const riverShore = smoothstep(0, RIVER_HALF_WIDTH + 0.12, riverDistance);
     const riverBedProfile = riverFloor + (riverSurfaceHeightAt(z) - riverFloor) * riverShore;
     terrainY += (riverBedProfile - terrainY) * riverBed;

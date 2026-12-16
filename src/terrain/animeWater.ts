@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { SkyDomeUniforms } from './animeMaterials';
 import {
   LAKE,
+  MAP_RADIUS,
+  RIVER_DEPTH,
   RIVER_END_Z,
   RIVER_HALF_WIDTH,
   RIVER_START_Z,
+  groundHeightAt,
   riverCenterX,
   riverSurfaceHeightAt,
 } from './heightfield';
@@ -22,14 +25,16 @@ interface RibbonPoint {
 }
 
 const WATER_VERTEX_SHADER = `
+  attribute float aWaterDepth;
   uniform float uTime;
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
   varying vec2 vUv;
+  varying float vWaterDepth;
 
   float waterWave(vec3 p) {
-    return sin(p.x * 0.78 + p.z * 0.36 + uTime * 1.18) * 0.034
-      + sin(p.z * 1.53 - p.x * 0.29 + uTime * 1.62) * 0.014;
+    return sin(p.x * 0.78 + p.z * 0.36 + uTime * 1.18) * 0.055
+      + sin(p.z * 1.53 - p.x * 0.29 + uTime * 1.62) * 0.022;
   }
 
   void main() {
@@ -39,6 +44,7 @@ const WATER_VERTEX_SHADER = `
     vWorldPosition = worldPosition.xyz;
     vWorldNormal = normalize(mat3(modelMatrix) * normal);
     vUv = uv;
+    vWaterDepth = aWaterDepth;
     gl_Position = projectionMatrix * viewMatrix * worldPosition;
   }
 `;
@@ -55,36 +61,42 @@ const WATER_FRAGMENT_SHADER = `
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
   varying vec2 vUv;
+  varying float vWaterDepth;
 
   void main() {
     vec3 viewDir = normalize(cameraPosition - vWorldPosition);
     float waveA = sin(vWorldPosition.x * 0.72 + vWorldPosition.z * 0.43 + uTime * 1.2);
     float waveB = sin(vWorldPosition.z * 1.55 - vWorldPosition.x * 0.32 + uTime * 1.6);
-    vec3 normal = normalize(vWorldNormal + vec3(waveA * 0.075, 0.0, waveB * 0.075));
+    vec3 normal = normalize(vWorldNormal + vec3(waveA * 0.105, 0.0, waveB * 0.105));
     vec3 reflectedSkyDir = reflect(-viewDir, normal);
 
-    float broadWave = smoothstep(-0.15, 0.75, waveA * 0.55 + waveB * 0.38);
-    float fineWave = smoothstep(0.72, 0.96, sin(vWorldPosition.x * 2.2 + vWorldPosition.z * 2.8 + uTime * 2.4));
-    vec3 deepWater = vec3(0.035, 0.27, 0.36);
-    vec3 litWater = vec3(0.16, 0.57, 0.66);
-    vec3 waterColor = mix(deepWater, litWater, broadWave * 0.56);
+    float depth = clamp(vWaterDepth, 0.0, 1.0);
+    float broadWave = smoothstep(-0.1, 0.85, waveA * 0.55 + waveB * 0.38);
+    float fineWave = smoothstep(0.86, 0.98, sin(vWorldPosition.x * 1.8 + vWorldPosition.z * 2.25 + uTime * 1.8));
+    vec3 shallowWater = vec3(0.055, 0.27, 0.37);
+    vec3 deepWater = vec3(0.016, 0.085, 0.17);
+    vec3 waterColor = mix(shallowWater, deepWater, pow(depth, 0.82));
+    waterColor *= 0.97 + broadWave * 0.045;
 
     float skyReflectionBand = smoothstep(-0.08, 0.72, reflectedSkyDir.y);
     vec3 reflectedSky = mix(uSkyHorizon, uSkyTop, skyReflectionBand);
     float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.6);
-    waterColor = mix(waterColor, reflectedSky * vec3(0.58, 0.78, 0.93), 0.12 + fresnel * 0.42);
+    waterColor = mix(waterColor, reflectedSky * vec3(0.4, 0.62, 0.82), 0.035 + fresnel * 0.13);
 
     vec3 sunReflection = reflect(-normalize(uSunDir), normal);
-    float sunGlint = pow(max(dot(sunReflection, viewDir), 0.0), 54.0) * (1.0 - uNightAmount);
+    float sunGlint = pow(max(dot(sunReflection, viewDir), 0.0), 72.0) * (1.0 - uNightAmount);
     vec3 moonReflection = reflect(-normalize(uMoonDir), normal);
-    float moonGlint = pow(max(dot(moonReflection, viewDir), 0.0), 64.0) * uNightAmount;
-    float brushStroke = smoothstep(0.92, 0.985, sin(vWorldPosition.z * 2.3 + sin(vWorldPosition.x * 1.2) + uTime * 1.35));
-    float glimmer = clamp(fineWave * 0.56 + brushStroke * 0.38, 0.0, 0.78);
-    waterColor += vec3(0.42, 0.82, 0.88) * glimmer;
-    waterColor += uSunColor * sunGlint * 0.72;
-    waterColor += uMoonColor * moonGlint * 0.54;
+    float moonGlint = pow(max(dot(moonReflection, viewDir), 0.0), 82.0) * uNightAmount;
+    float flowStreak = sin(vWorldPosition.z * 1.75 + sin(vWorldPosition.x * 0.82) + uTime * 1.1);
+    float brokenStroke = smoothstep(-0.15, 0.34, sin(vWorldPosition.x * 2.6 + vWorldPosition.z * 0.92 + uTime * 0.3));
+    float brushStroke = smoothstep(0.948, 0.994, flowStreak) * brokenStroke;
+    float glimmer = clamp(fineWave * 0.17 + brushStroke * 0.31, 0.0, 0.25);
+    waterColor += vec3(0.2, 0.4, 0.53) * glimmer;
+    waterColor += uSunColor * sunGlint * 0.32;
+    waterColor += uMoonColor * moonGlint * 0.26;
 
-    gl_FragColor = vec4(waterColor, 0.92);
+    waterColor = mix(waterColor, waterColor * vec3(0.68, 0.84, 1.1), uNightAmount * 0.32);
+    gl_FragColor = vec4(waterColor, 0.76 + depth * 0.20);
   }
 `;
 
@@ -159,7 +171,7 @@ function createShoreFoamGeometry(seed: number): THREE.BufferGeometry {
         z: LAKE.centerZ + Math.sin(angle) * LAKE.radiusZ * irregular,
       });
     }
-    pushFoamRibbon(points, 0.11, positions, indices);
+    pushFoamRibbon(points, 0.072, positions, indices);
   }
 
   // Alternating foam curls follow the two river banks as the channel winds downhill.
@@ -179,12 +191,16 @@ function createShoreFoamGeometry(seed: number): THREE.BufferGeometry {
           z: sampleZ,
         });
       }
-      pushFoamRibbon(points, 0.09, positions, indices);
+      pushFoamRibbon(points, 0.06, positions, indices);
     }
   }
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute(
+    'aWaterDepth',
+    new THREE.Float32BufferAttribute(new Float32Array(positions.length / 3), 1),
+  );
   geometry.setAttribute(
     'uv',
     new THREE.Float32BufferAttribute(new Float32Array((positions.length / 3) * 2), 2),
@@ -236,7 +252,7 @@ export function createAnimeWaterSystem(
     vertexShader: WATER_VERTEX_SHADER,
     fragmentShader: WATER_FRAGMENT_SHADER,
     transparent: true,
-    opacity: 0.94,
+    opacity: 1,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -250,46 +266,51 @@ export function createAnimeWaterSystem(
     side: THREE.DoubleSide,
   });
 
-  const lakeGeo = new THREE.CircleGeometry(1, 128);
-  lakeGeo.rotateX(-Math.PI / 2);
-  const lakePositions = lakeGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < lakePositions.count; i++) {
-    lakePositions.setXYZ(
-      i,
-      LAKE.centerX + lakePositions.getX(i) * LAKE.radiusX,
-      LAKE.surfaceY,
-      LAKE.centerZ + lakePositions.getZ(i) * LAKE.radiusZ,
-    );
-  }
-  lakePositions.needsUpdate = true;
-  lakeGeo.computeVertexNormals();
+  const riverSegments = 420;
+  const riverWidthSegments = 12;
+  const lakeGeo = createLakeGeometry();
+  const lakeBedGeo = createLakeBedGeometry(seed);
+  const riverBedGeo = createRiverBedGeometry(seed, riverSegments, riverWidthSegments);
+  const bedMaterial = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const lakeBedMesh = new THREE.Mesh(lakeBedGeo, bedMaterial);
+  lakeBedMesh.name = 'Shallow sand and deep blue lake bed';
+  lakeBedMesh.renderOrder = 1;
+  systemGroup.add(lakeBedMesh);
+  const riverBedMesh = new THREE.Mesh(riverBedGeo, bedMaterial);
+  riverBedMesh.name = 'Submerged stones along stream bed';
+  riverBedMesh.renderOrder = 1;
+  systemGroup.add(riverBedMesh);
   const lakeMesh = new THREE.Mesh(lakeGeo, waterMaterial);
   lakeMesh.name = 'Celadon moon lake';
   lakeMesh.renderOrder = 2;
   systemGroup.add(lakeMesh);
 
-  const riverSegments = 420;
   const riverPositions: number[] = [];
   const riverUvs: number[] = [];
+  const riverDepths: number[] = [];
   const riverIndices: number[] = [];
   for (let i = 0; i <= riverSegments; i++) {
     const t = i / riverSegments;
-    const z = RIVER_START_Z - 1.1 + t * (RIVER_END_Z - RIVER_START_Z + 3.3);
+    const z = RIVER_START_Z + t * (RIVER_END_Z - RIVER_START_Z + 2.2);
     const x = riverCenterX(z);
     const y = riverSurfaceHeightAt(z);
-    riverPositions.push(
-      x - RIVER_HALF_WIDTH, y, z,
-      x + RIVER_HALF_WIDTH, y, z,
-    );
-    riverUvs.push(0, z * 0.17, 1, z * 0.17);
-    if (i < riverSegments) {
-      const a = i * 2;
-      riverIndices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    for (let j = 0; j <= riverWidthSegments; j++) {
+      const across = j / riverWidthSegments;
+      const lateral = across * 2 - 1;
+      riverPositions.push(x + lateral * RIVER_HALF_WIDTH, y, z);
+      riverUvs.push(across, z * 0.17);
+      riverDepths.push(Math.pow(1 - Math.abs(lateral), 0.7));
+      if (i < riverSegments && j < riverWidthSegments) {
+        const a = i * (riverWidthSegments + 1) + j;
+        const b = a + riverWidthSegments + 1;
+        riverIndices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
     }
   }
   const riverGeo = new THREE.BufferGeometry();
   riverGeo.setAttribute('position', new THREE.Float32BufferAttribute(riverPositions, 3));
   riverGeo.setAttribute('uv', new THREE.Float32BufferAttribute(riverUvs, 2));
+  riverGeo.setAttribute('aWaterDepth', new THREE.Float32BufferAttribute(riverDepths, 1));
   riverGeo.setIndex(riverIndices);
   riverGeo.computeVertexNormals();
   riverGeo.computeBoundingSphere();
@@ -421,6 +442,9 @@ export function createAnimeWaterSystem(
     drops.length = 0;
     systemGroup.removeFromParent();
     lakeGeo.dispose();
+    lakeBedGeo.dispose();
+    riverBedGeo.dispose();
+    bedMaterial.dispose();
     riverGeo.dispose();
     foamGeo.dispose();
     ringGeo.dispose();
@@ -431,4 +455,187 @@ export function createAnimeWaterSystem(
   };
 
   return { update, splash, dispose };
+}
+
+function createLakeGeometry(): THREE.BufferGeometry {
+  const radialRings = 24;
+  const radialSegments = 144;
+  const positions: number[] = [LAKE.centerX, LAKE.surfaceY, LAKE.centerZ];
+  const uvs: number[] = [0.5, 0.5];
+  const depths: number[] = [1];
+  const indices: number[] = [];
+
+  for (let ring = 1; ring <= radialRings; ring++) {
+    const radius = ring / radialRings;
+    for (let segment = 0; segment < radialSegments; segment++) {
+      const angle = (segment / radialSegments) * Math.PI * 2;
+      const dx = Math.cos(angle) * radius;
+      const dz = -Math.sin(angle) * radius;
+      positions.push(
+        LAKE.centerX + dx * LAKE.radiusX,
+        LAKE.surfaceY,
+        LAKE.centerZ + dz * LAKE.radiusZ,
+      );
+      uvs.push(dx * 0.5 + 0.5, dz * 0.5 + 0.5);
+      depths.push(1 - radius);
+    }
+  }
+
+  const firstRing = 1;
+  for (let segment = 0; segment < radialSegments; segment++) {
+    const next = (segment + 1) % radialSegments;
+    indices.push(0, firstRing + segment, firstRing + next);
+  }
+
+  for (let ring = 1; ring < radialRings; ring++) {
+    const innerStart = 1 + (ring - 1) * radialSegments;
+    const outerStart = 1 + ring * radialSegments;
+    for (let segment = 0; segment < radialSegments; segment++) {
+      const next = (segment + 1) % radialSegments;
+      const inner = innerStart + segment;
+      const innerNext = innerStart + next;
+      const outer = outerStart + segment;
+      const outerNext = outerStart + next;
+      indices.push(inner, outer, innerNext, innerNext, outer, outerNext);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('aWaterDepth', new THREE.Float32BufferAttribute(depths, 1));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function createLakeBedGeometry(seed: number): THREE.BufferGeometry {
+  const radialRings = 24;
+  const radialSegments = 144;
+  const centerFloor = groundHeightAt(LAKE.centerX, LAKE.centerZ, seed);
+  const centerDepth = THREE.MathUtils.clamp((LAKE.surfaceY - centerFloor) / LAKE.depth, 0, 1);
+  const positions: number[] = [
+    LAKE.centerX,
+    terrainMeshHeightAt(LAKE.centerX, LAKE.centerZ, seed) + 0.035 * Math.min(1, centerDepth / 0.22),
+    LAKE.centerZ,
+  ];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const shoreColor = new THREE.Color('#789fa0');
+  const deepColor = new THREE.Color('#294a67');
+  const color = new THREE.Color();
+
+  color.copy(deepColor);
+  colors.push(color.r, color.g, color.b);
+
+  for (let ring = 1; ring <= radialRings; ring++) {
+    const radius = ring / radialRings;
+    for (let segment = 0; segment < radialSegments; segment++) {
+      const angle = (segment / radialSegments) * Math.PI * 2;
+      const x = LAKE.centerX + Math.cos(angle) * radius * LAKE.radiusX;
+      const z = LAKE.centerZ - Math.sin(angle) * radius * LAKE.radiusZ;
+      const terrainY = terrainMeshHeightAt(x, z, seed);
+      const depth = THREE.MathUtils.clamp((LAKE.surfaceY - terrainY) / LAKE.depth, 0, 1);
+      positions.push(x, terrainY + 0.035 * Math.min(1, depth / 0.22), z);
+      const radialDepth = 1 - THREE.MathUtils.smoothstep(radius, 0.34, 1.0);
+      color.copy(shoreColor).lerp(deepColor, Math.pow(radialDepth, 0.8));
+      colors.push(color.r, color.g, color.b);
+    }
+  }
+
+  for (let segment = 0; segment < radialSegments; segment++) {
+    const next = (segment + 1) % radialSegments;
+    indices.push(0, 1 + segment, 1 + next);
+  }
+  for (let ring = 1; ring < radialRings; ring++) {
+    const innerStart = 1 + (ring - 1) * radialSegments;
+    const outerStart = 1 + ring * radialSegments;
+    for (let segment = 0; segment < radialSegments; segment++) {
+      const next = (segment + 1) % radialSegments;
+      const inner = innerStart + segment;
+      const innerNext = innerStart + next;
+      const outer = outerStart + segment;
+      const outerNext = outerStart + next;
+      indices.push(inner, outer, innerNext, innerNext, outer, outerNext);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function createRiverBedGeometry(
+  seed: number,
+  riverSegments: number,
+  widthSegments: number,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const stoneColor = new THREE.Color('#7c9fa2');
+  const deepColor = new THREE.Color('#294a67');
+  const color = new THREE.Color();
+
+  for (let i = 0; i <= riverSegments; i++) {
+    const t = i / riverSegments;
+    const z = RIVER_START_Z + t * (RIVER_END_Z - RIVER_START_Z + 2.2);
+    const centerX = riverCenterX(z);
+    for (let j = 0; j <= widthSegments; j++) {
+      const lateral = (j / widthSegments) * 2 - 1;
+      const x = centerX + lateral * RIVER_HALF_WIDTH;
+      const terrainY = terrainMeshHeightAt(x, z, seed);
+      const depth = THREE.MathUtils.clamp((riverSurfaceHeightAt(z) - terrainY) / RIVER_DEPTH, 0, 1);
+      positions.push(x, terrainY + 0.035 * Math.min(1, depth / 0.22), z);
+      color.copy(stoneColor).lerp(deepColor, Math.pow(depth, 0.76));
+      colors.push(color.r, color.g, color.b);
+      if (i < riverSegments && j < widthSegments) {
+        const a = i * (widthSegments + 1) + j;
+        const b = a + widthSegments + 1;
+        indices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function terrainMeshHeightAt(x: number, z: number, seed: number): number {
+  const segments = 188;
+  const size = MAP_RADIUS * 2;
+  const step = size / segments;
+  const gridX = THREE.MathUtils.clamp((x + MAP_RADIUS) / step, 0, segments);
+  const gridZ = THREE.MathUtils.clamp((z + MAP_RADIUS) / step, 0, segments);
+  const cellX = Math.min(segments - 1, Math.floor(gridX));
+  const cellZ = Math.min(segments - 1, Math.floor(gridZ));
+  const fx = gridX - cellX;
+  const fz = gridZ - cellZ;
+  const x0 = -MAP_RADIUS + cellX * step;
+  const z0 = -MAP_RADIUS + cellZ * step;
+  const vertexHeight = (vertexX: number, vertexZ: number) => {
+    const distance = Math.hypot(vertexX, vertexZ);
+    const outerDrop = distance > 52 ? Math.min(2.6, (distance - 52) * 0.12) : 0;
+    return groundHeightAt(vertexX, vertexZ, seed) - outerDrop;
+  };
+  const h00 = vertexHeight(x0, z0);
+  const h10 = vertexHeight(x0 + step, z0);
+  const h01 = vertexHeight(x0, z0 + step);
+
+  if (fx + fz <= 1) {
+    return h00 * (1 - fx - fz) + h10 * fx + h01 * fz;
+  }
+
+  const h11 = vertexHeight(x0 + step, z0 + step);
+  return h01 * (1 - fx) + h10 * (1 - fz) + h11 * (fx + fz - 1);
 }
