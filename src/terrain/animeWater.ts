@@ -73,10 +73,10 @@ const WATER_FRAGMENT_SHADER = `
     float depth = clamp(vWaterDepth, 0.0, 1.0);
     float broadWave = smoothstep(-0.1, 0.85, waveA * 0.55 + waveB * 0.38);
     float fineWave = smoothstep(0.86, 0.98, sin(vWorldPosition.x * 1.8 + vWorldPosition.z * 2.25 + uTime * 1.8));
-    vec3 shallowWater = vec3(0.2, 0.72, 0.86);
-    vec3 deepWater = vec3(0.035, 0.23, 0.46);
+    vec3 shallowWater = vec3(0.055, 0.27, 0.37);
+    vec3 deepWater = vec3(0.016, 0.085, 0.17);
     vec3 waterColor = mix(shallowWater, deepWater, pow(depth, 0.82));
-    waterColor *= 0.99 + broadWave * 0.018;
+    waterColor *= 0.97 + broadWave * 0.045;
 
     float skyReflectionBand = smoothstep(-0.08, 0.72, reflectedSkyDir.y);
     vec3 reflectedSky = mix(uSkyHorizon, uSkyTop, skyReflectionBand);
@@ -90,13 +90,13 @@ const WATER_FRAGMENT_SHADER = `
     float flowStreak = sin(vWorldPosition.z * 1.75 + sin(vWorldPosition.x * 0.82) + uTime * 1.1);
     float brokenStroke = smoothstep(-0.15, 0.34, sin(vWorldPosition.x * 2.6 + vWorldPosition.z * 0.92 + uTime * 0.3));
     float brushStroke = smoothstep(0.948, 0.994, flowStreak) * brokenStroke;
-    float glimmer = clamp(fineWave * 0.11 + brushStroke * 0.22, 0.0, 0.18);
+    float glimmer = clamp(fineWave * 0.17 + brushStroke * 0.31, 0.0, 0.25);
     waterColor += vec3(0.2, 0.4, 0.53) * glimmer;
     waterColor += uSunColor * sunGlint * 0.32;
     waterColor += uMoonColor * moonGlint * 0.26;
 
     waterColor = mix(waterColor, waterColor * vec3(0.68, 0.84, 1.1), uNightAmount * 0.32);
-    gl_FragColor = vec4(waterColor, 0.70 + depth * 0.25);
+    gl_FragColor = vec4(waterColor, 0.76 + depth * 0.20);
   }
 `;
 
@@ -166,9 +166,9 @@ function createShoreFoamGeometry(seed: number): THREE.BufferGeometry {
       const angle = start + (step / 4) * length;
       const irregular = 1 + 0.012 * Math.sin(angle * 13 + phase);
       points.push({
-        x: LAKE.centerX + Math.cos(angle) * LAKE.radiusX * LAKE.waterlineScale * irregular,
+        x: LAKE.centerX + Math.cos(angle) * LAKE.radiusX * irregular,
         y: LAKE.surfaceY + 0.035,
-        z: LAKE.centerZ + Math.sin(angle) * LAKE.radiusZ * LAKE.waterlineScale * irregular,
+        z: LAKE.centerZ + Math.sin(angle) * LAKE.radiusZ * irregular,
       });
     }
     pushFoamRibbon(points, 0.072, positions, indices);
@@ -268,12 +268,10 @@ export function createAnimeWaterSystem(
 
   const riverSegments = 420;
   const riverWidthSegments = 12;
-  const lakeGeo = createLakeGeometry(seed);
+  const lakeGeo = createLakeGeometry();
   const lakeBedGeo = createLakeBedGeometry(seed);
   const riverBedGeo = createRiverBedGeometry(seed, riverSegments, riverWidthSegments);
-  const lakeShoreGeo = createLakeShoreGeometry(seed);
   const bedMaterial = new THREE.MeshBasicMaterial({ vertexColors: true });
-  const shoreMaterial = new THREE.MeshToonMaterial({ vertexColors: true });
   const lakeBedMesh = new THREE.Mesh(lakeBedGeo, bedMaterial);
   lakeBedMesh.name = 'Shallow sand and deep blue lake bed';
   lakeBedMesh.renderOrder = 1;
@@ -282,10 +280,6 @@ export function createAnimeWaterSystem(
   riverBedMesh.name = 'Submerged stones along stream bed';
   riverBedMesh.renderOrder = 1;
   systemGroup.add(riverBedMesh);
-  const lakeShoreMesh = new THREE.Mesh(lakeShoreGeo, shoreMaterial);
-  lakeShoreMesh.name = 'Raised sandy rim around the lake';
-  lakeShoreMesh.renderOrder = 1;
-  systemGroup.add(lakeShoreMesh);
   const lakeMesh = new THREE.Mesh(lakeGeo, waterMaterial);
   lakeMesh.name = 'Celadon moon lake';
   lakeMesh.renderOrder = 2;
@@ -450,9 +444,7 @@ export function createAnimeWaterSystem(
     lakeGeo.dispose();
     lakeBedGeo.dispose();
     riverBedGeo.dispose();
-    lakeShoreGeo.dispose();
     bedMaterial.dispose();
-    shoreMaterial.dispose();
     riverGeo.dispose();
     foamGeo.dispose();
     ringGeo.dispose();
@@ -465,7 +457,7 @@ export function createAnimeWaterSystem(
   return { update, splash, dispose };
 }
 
-function createLakeGeometry(seed: number): THREE.BufferGeometry {
+function createLakeGeometry(): THREE.BufferGeometry {
   const radialRings = 24;
   const radialSegments = 144;
   const positions: number[] = [LAKE.centerX, LAKE.surfaceY, LAKE.centerZ];
@@ -485,12 +477,7 @@ function createLakeGeometry(seed: number): THREE.BufferGeometry {
         LAKE.centerZ + dz * LAKE.radiusZ,
       );
       uvs.push(dx * 0.5 + 0.5, dz * 0.5 + 0.5);
-      const lakeFloor = groundHeightAt(
-        LAKE.centerX + dx * LAKE.radiusX,
-        LAKE.centerZ + dz * LAKE.radiusZ,
-        seed,
-      );
-      depths.push(THREE.MathUtils.clamp((LAKE.surfaceY - lakeFloor) / LAKE.depth, 0, 1));
+      depths.push(1 - radius);
     }
   }
 
@@ -526,7 +513,6 @@ function createLakeGeometry(seed: number): THREE.BufferGeometry {
 function createLakeBedGeometry(seed: number): THREE.BufferGeometry {
   const radialRings = 24;
   const radialSegments = 144;
-  const bedRadius = LAKE.waterlineScale;
   const centerFloor = groundHeightAt(LAKE.centerX, LAKE.centerZ, seed);
   const centerDepth = THREE.MathUtils.clamp((LAKE.surfaceY - centerFloor) / LAKE.depth, 0, 1);
   const positions: number[] = [
@@ -536,15 +522,15 @@ function createLakeBedGeometry(seed: number): THREE.BufferGeometry {
   ];
   const colors: number[] = [];
   const indices: number[] = [];
-  const shoreColor = new THREE.Color('#cbb782');
-  const deepColor = new THREE.Color('#376a87');
+  const shoreColor = new THREE.Color('#789fa0');
+  const deepColor = new THREE.Color('#294a67');
   const color = new THREE.Color();
 
   color.copy(deepColor);
   colors.push(color.r, color.g, color.b);
 
   for (let ring = 1; ring <= radialRings; ring++) {
-    const radius = (ring / radialRings) * bedRadius;
+    const radius = ring / radialRings;
     for (let segment = 0; segment < radialSegments; segment++) {
       const angle = (segment / radialSegments) * Math.PI * 2;
       const x = LAKE.centerX + Math.cos(angle) * radius * LAKE.radiusX;
@@ -552,7 +538,7 @@ function createLakeBedGeometry(seed: number): THREE.BufferGeometry {
       const terrainY = terrainMeshHeightAt(x, z, seed);
       const depth = THREE.MathUtils.clamp((LAKE.surfaceY - terrainY) / LAKE.depth, 0, 1);
       positions.push(x, terrainY + 0.035 * Math.min(1, depth / 0.22), z);
-      const radialDepth = 1 - THREE.MathUtils.smoothstep(radius / bedRadius, 0.28, 1.0);
+      const radialDepth = 1 - THREE.MathUtils.smoothstep(radius, 0.34, 1.0);
       color.copy(shoreColor).lerp(deepColor, Math.pow(radialDepth, 0.8));
       colors.push(color.r, color.g, color.b);
     }
@@ -572,50 +558,6 @@ function createLakeBedGeometry(seed: number): THREE.BufferGeometry {
       const outer = outerStart + segment;
       const outerNext = outerStart + next;
       indices.push(inner, outer, innerNext, innerNext, outer, outerNext);
-    }
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  geometry.computeBoundingSphere();
-  return geometry;
-}
-
-function createLakeShoreGeometry(seed: number): THREE.BufferGeometry {
-  const radialRings = 20;
-  const radialSegments = 144;
-  const innerRadius = LAKE.waterlineScale;
-  const outerRadius = 1.2;
-  const positions: number[] = [];
-  const colors: number[] = [];
-  const indices: number[] = [];
-  const sandColor = new THREE.Color('#ddc795');
-  const grassColor = new THREE.Color('#82b98a');
-  const color = new THREE.Color();
-
-  for (let ring = 0; ring <= radialRings; ring++) {
-    const t = ring / radialRings;
-    const radius = THREE.MathUtils.lerp(innerRadius, outerRadius, t);
-    for (let segment = 0; segment < radialSegments; segment++) {
-      const angle = (segment / radialSegments) * Math.PI * 2;
-      const x = LAKE.centerX + Math.cos(angle) * radius * LAKE.radiusX;
-      const z = LAKE.centerZ - Math.sin(angle) * radius * LAKE.radiusZ;
-      const terrainY = terrainMeshHeightAt(x, z, seed);
-      positions.push(x, terrainY + 0.035, z);
-      const grassBlend = THREE.MathUtils.smoothstep(radius, 1.02, outerRadius);
-      const brushVariation = 0.96 + 0.04 * Math.sin(angle * 19 + radius * 28);
-      color.copy(sandColor).lerp(grassColor, grassBlend).multiplyScalar(brushVariation);
-      colors.push(color.r, color.g, color.b);
-      if (ring < radialRings) {
-        const a = ring * radialSegments + segment;
-        const nextSegment = ring * radialSegments + (segment + 1) % radialSegments;
-        const outerA = (ring + 1) * radialSegments + segment;
-        const outerNext = (ring + 1) * radialSegments + (segment + 1) % radialSegments;
-        indices.push(a, outerA, nextSegment, nextSegment, outerA, outerNext);
-      }
     }
   }
 

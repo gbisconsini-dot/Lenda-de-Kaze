@@ -8,16 +8,13 @@ export const LAKE = {
   radiusX: 8.4,
   radiusZ: 7.0,
   surfaceY: 2.12,
-  depth: 3.0,
-  shoreRise: 0.35,
-  waterlineScale: 0.8,
+  depth: 2.25,
 } as const;
 
-export const RIVER_START_Z = 14.6;
+export const RIVER_START_Z = 16;
 export const RIVER_END_Z = MAP_RADIUS - 3;
 export const RIVER_HALF_WIDTH = 0.68;
-export const RIVER_DEPTH = 1.18;
-export const RIVER_SHORE_RISE = 0.18;
+export const RIVER_DEPTH = 0.92;
 
 export function riverCenterX(z: number): number {
   const distance = z - RIVER_START_Z;
@@ -33,7 +30,7 @@ export function waterSurfaceAt(x: number, z: number): number | null {
     (x - LAKE.centerX) / LAKE.radiusX,
     (z - LAKE.centerZ) / LAKE.radiusZ,
   );
-  if (lakeMetric <= LAKE.waterlineScale) return LAKE.surfaceY;
+  if (lakeMetric <= 1) return LAKE.surfaceY;
   if (
     z >= RIVER_START_Z &&
     z <= RIVER_END_Z &&
@@ -51,7 +48,7 @@ export function isWaterFootprint(x: number, z: number, margin = 0): boolean {
     (z - LAKE.centerZ) / LAKE.radiusZ,
   );
   const lakeMargin = margin / Math.min(LAKE.radiusX, LAKE.radiusZ);
-  if (lakeMetric <= LAKE.waterlineScale + lakeMargin) return true;
+  if (lakeMetric <= 1 + lakeMargin) return true;
   return (
     z >= RIVER_START_Z - margin &&
     z <= RIVER_END_Z + margin &&
@@ -214,9 +211,8 @@ export function groundHeightAt(x: number, z: number, seed: number): number {
   );
   const lakeBasin = 1 - smoothstep(1.0, 1.42, lakeMetric);
   const lakeFloor = LAKE.surfaceY - LAKE.depth;
-  const lakeShore = smoothstep(0.38, 0.92, lakeMetric);
-  const lakeShoreHeight = LAKE.surfaceY + LAKE.shoreRise;
-  const lakeBedProfile = lakeFloor + (lakeShoreHeight - lakeFloor) * lakeShore;
+  const lakeShore = smoothstep(0.38, 0.98, lakeMetric);
+  const lakeBedProfile = lakeFloor + (LAKE.surfaceY - lakeFloor) * lakeShore;
   terrainY += (lakeBedProfile - terrainY) * lakeBasin;
 
   // A narrow, sloped channel feeds out of the lake and follows the procedural hillside.
@@ -225,8 +221,7 @@ export function groundHeightAt(x: number, z: number, seed: number): number {
     const riverBed = 1 - smoothstep(RIVER_HALF_WIDTH + 0.12, 2.55, riverDistance);
     const riverFloor = riverSurfaceHeightAt(z) - RIVER_DEPTH;
     const riverShore = smoothstep(0, RIVER_HALF_WIDTH + 0.12, riverDistance);
-    const riverBankHeight = riverSurfaceHeightAt(z) + RIVER_SHORE_RISE;
-    const riverBedProfile = riverFloor + (riverBankHeight - riverFloor) * riverShore;
+    const riverBedProfile = riverFloor + (riverSurfaceHeightAt(z) - riverFloor) * riverShore;
     terrainY += (riverBedProfile - terrainY) * riverBed;
   }
 
