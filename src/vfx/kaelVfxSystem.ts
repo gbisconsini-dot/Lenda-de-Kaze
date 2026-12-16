@@ -53,6 +53,86 @@ function createRadialGlowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createGroundCrackTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const center = size * 0.5;
+  let seed = 7319;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const strokeCrack = (points: Array<{ x: number; y: number }>, width: number) => {
+    if (points.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(points[i].x, points[i].y);
+    }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(39, 30, 36, 0.94)';
+    ctx.lineWidth = width;
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 54, 75, 0.82)';
+    ctx.lineWidth = Math.max(1, width * 0.28);
+    ctx.shadowColor = 'rgba(255, 34, 62, 0.7)';
+    ctx.shadowBlur = 5;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  };
+
+  for (let ray = 0; ray < 11; ray++) {
+    const angle = (ray / 11) * Math.PI * 2 + (random() - 0.5) * 0.22;
+    const length = 145 + random() * 75;
+    const segmentCount = 6 + Math.floor(random() * 3);
+    const points = [{ x: center, y: center }];
+    const pointAngles = [angle];
+    let localAngle = angle;
+
+    for (let step = 1; step <= segmentCount; step++) {
+      localAngle += (random() - 0.5) * 0.24;
+      const distance = (length * step) / segmentCount;
+      points.push({
+        x: center + Math.cos(localAngle) * distance,
+        y: center + Math.sin(localAngle) * distance,
+      });
+      pointAngles.push(localAngle);
+    }
+    strokeCrack(points, 7 + random() * 2);
+
+    for (let branch = 2; branch < segmentCount; branch += 2) {
+      if (random() < 0.38) continue;
+      const origin = points[branch];
+      const branchAngle =
+        pointAngles[branch] + (random() < 0.5 ? -1 : 1) * (0.48 + random() * 0.72);
+      const branchLength = 28 + random() * 62;
+      const branchPoints = [origin];
+      let branchTurn = branchAngle;
+      const branchSegments = 2 + Math.floor(random() * 2);
+      for (let step = 1; step <= branchSegments; step++) {
+        branchTurn += (random() - 0.5) * 0.34;
+        const distance = (branchLength * step) / branchSegments;
+        branchPoints.push({
+          x: origin.x + Math.cos(branchTurn) * distance,
+          y: origin.y + Math.sin(branchTurn) * distance,
+        });
+      }
+      strokeCrack(branchPoints, 3 + random() * 2);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
  * Curved crescent ribbon geometry (centered at origin, lying roughly in XZ with outer edge forward +Z).
  */
@@ -166,6 +246,38 @@ interface DustParticle {
   color: THREE.Color;
 }
 
+interface PooledGroundCrack {
+  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  mat: THREE.MeshBasicMaterial;
+  active: boolean;
+  life: number;
+  maxLife: number;
+  startScale: number;
+  endScale: number;
+  baseOpacity: number;
+}
+
+interface GroundDebrisParticle {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  groundY: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  scale: number;
+  rotationX: number;
+  rotationY: number;
+  rotationZ: number;
+  spinX: number;
+  spinY: number;
+  spinZ: number;
+  color: THREE.Color;
+}
+
 export interface KaelVfxSystem {
   triggerSkillVfx: (
     animId: KaelAnimId,
@@ -175,6 +287,7 @@ export interface KaelVfxSystem {
     z: number,
     yaw: number,
     weaponId: KaelWeaponId,
+    sampleGroundY: (x: number, z: number) => number,
   ) => void;
   emitRockImpact: (
     x: number,
@@ -199,6 +312,8 @@ const RING_POOL_SIZE = 12;
 const BEAM_POOL_SIZE = 12;
 const SPARK_POOL_SIZE = 72;
 const DUST_POOL_SIZE = 28;
+const GROUND_CRACK_POOL_SIZE = 4;
+const GROUND_DEBRIS_POOL_SIZE = 48;
 const TRAIL_SAMPLES = 9;
 
 export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
@@ -208,11 +323,44 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
 
   const slashTex = createSlashArcTexture();
   const glowTex = createRadialGlowTexture();
+  const groundCrackTex = createGroundCrackTexture();
   const slashGeo = createCrescentSlashGeometry();
   const ringGeo = new THREE.RingGeometry(0.68, 1.0, 26);
   ringGeo.rotateX(-Math.PI / 2);
   const beamGeo = new THREE.CylinderGeometry(0.06, 0.34, 1.0, 10, 1, true);
   beamGeo.translate(0, 0.5, 0);
+  const groundCrackGeo = new THREE.PlaneGeometry(1, 1);
+
+  const groundCrackPool: PooledGroundCrack[] = [];
+  for (let i = 0; i < GROUND_CRACK_POOL_SIZE; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      map: groundCrackTex,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      alphaTest: 0.015,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(groundCrackGeo, mat);
+    mesh.visible = false;
+    mesh.renderOrder = 7;
+    mesh.rotation.order = 'YXZ';
+    vfxRoot.add(mesh);
+    groundCrackPool.push({
+      mesh,
+      mat,
+      active: false,
+      life: 0,
+      maxLife: 0.8,
+      startScale: 0.5,
+      endScale: 5.5,
+      baseOpacity: 0.92,
+    });
+  }
 
   const slashPool: PooledSlash[] = [];
   for (let i = 0; i < SLASH_POOL_SIZE; i++) {
@@ -380,6 +528,52 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
     color: new THREE.Color(0xd7deea),
   }));
 
+  const groundDebrisGeo = new THREE.DodecahedronGeometry(1, 0);
+  const groundDebrisMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    flatShading: true,
+    roughness: 1,
+    metalness: 0,
+  });
+  const groundDebrisInst = new THREE.InstancedMesh(
+    groundDebrisGeo,
+    groundDebrisMat,
+    GROUND_DEBRIS_POOL_SIZE,
+  );
+  groundDebrisInst.frustumCulled = false;
+  groundDebrisInst.renderOrder = 7;
+  for (let i = 0; i < GROUND_DEBRIS_POOL_SIZE; i++) {
+    groundDebrisInst.setColorAt(i, _initColor);
+  }
+  if (groundDebrisInst.instanceColor) groundDebrisInst.instanceColor.needsUpdate = true;
+  groundDebrisInst.count = 0;
+  vfxRoot.add(groundDebrisInst);
+
+  const groundDebris: GroundDebrisParticle[] = Array.from(
+    { length: GROUND_DEBRIS_POOL_SIZE },
+    () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      groundY: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      life: 0,
+      maxLife: 0.9,
+      scale: 0.12,
+      rotationX: 0,
+      rotationY: 0,
+      rotationZ: 0,
+      spinX: 0,
+      spinY: 0,
+      spinZ: 0,
+      color: new THREE.Color(0x76695e),
+    }),
+  );
+
   // Sword blade-tip dynamic trail ribbon (shown only during active combat swings)
   const trailPositions = new Float32Array(TRAIL_SAMPLES * 2 * 3);
   const trailUvs = new Float32Array(TRAIL_SAMPLES * 2 * 2);
@@ -436,6 +630,8 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
   let beamAddCursor = 0;
   let sparkCursor = 0;
   let dustCursor = 0;
+  let groundCrackCursor = 0;
+  let groundDebrisCursor = 0;
 
   const _dummy = new THREE.Object3D();
   const _quat = new THREE.Quaternion();
@@ -604,6 +800,7 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
     cz: number,
     count: number,
     spreadRadius: number,
+    colors: readonly number[] = [0xd9e1ec, 0xb8c4d6],
   ) => {
     for (let i = 0; i < count; i++) {
       const d = dusts[dustCursor];
@@ -621,7 +818,66 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
       d.vz = Math.sin(a) * (1.2 + Math.random() * 1.4);
       d.startScale = 0.7 + Math.random() * 0.4;
       d.endScale = 2.0 + Math.random() * 0.8;
-      d.color.setHex(i % 2 === 0 ? 0xd9e1ec : 0xb8c4d6);
+      d.color.setHex(colors[i % colors.length]);
+    }
+  };
+
+  const spawnGroundCracks = (
+    x: number,
+    groundY: number,
+    z: number,
+    yaw: number,
+    endScale: number,
+    maxLife: number,
+    opacity: number,
+  ) => {
+    const crack = groundCrackPool[groundCrackCursor];
+    groundCrackCursor = (groundCrackCursor + 1) % GROUND_CRACK_POOL_SIZE;
+    crack.active = true;
+    crack.life = 0;
+    crack.maxLife = maxLife;
+    crack.startScale = 0.65;
+    crack.endScale = endScale;
+    crack.baseOpacity = opacity;
+    crack.mat.opacity = opacity;
+    crack.mesh.position.set(x, groundY + 0.045, z);
+    crack.mesh.rotation.set(-Math.PI / 2, yaw, 0, 'YXZ');
+    crack.mesh.scale.set(crack.startScale, crack.startScale, 1);
+    crack.mesh.visible = true;
+  };
+
+  const spawnGroundDebris = (
+    cx: number,
+    groundY: number,
+    cz: number,
+    count: number,
+    biasDirX = 0,
+    biasDirZ = 0,
+  ) => {
+    const stoneColors = [0x5b5360, 0x77685e, 0x948373, 0x633944];
+    for (let i = 0; i < count; i++) {
+      const stone = groundDebris[groundDebrisCursor];
+      groundDebrisCursor = (groundDebrisCursor + 1) % GROUND_DEBRIS_POOL_SIZE;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.75 + Math.random() * 2.0;
+      stone.active = true;
+      stone.life = 0;
+      stone.maxLife = 0.72 + Math.random() * 0.42;
+      stone.groundY = groundY;
+      stone.x = cx + (Math.random() - 0.5) * 0.34;
+      stone.y = groundY + 0.12 + Math.random() * 0.12;
+      stone.z = cz + (Math.random() - 0.5) * 0.34;
+      stone.vx = Math.cos(angle) * speed + biasDirX * (0.45 + Math.random() * 0.55);
+      stone.vy = 2.0 + Math.random() * 2.8;
+      stone.vz = Math.sin(angle) * speed + biasDirZ * (0.45 + Math.random() * 0.55);
+      stone.scale = 0.075 + Math.random() * 0.105;
+      stone.rotationX = Math.random() * Math.PI * 2;
+      stone.rotationY = Math.random() * Math.PI * 2;
+      stone.rotationZ = Math.random() * Math.PI * 2;
+      stone.spinX = (Math.random() - 0.5) * 16;
+      stone.spinY = (Math.random() - 0.5) * 16;
+      stone.spinZ = (Math.random() - 0.5) * 16;
+      stone.color.setHex(stoneColors[Math.floor(Math.random() * stoneColors.length)]);
     }
   };
 
@@ -636,6 +892,7 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
     z: number,
     yaw: number,
     weaponId: KaelWeaponId,
+    sampleGroundY: (x: number, z: number) => number,
   ) => {
     const fwdX = Math.sin(yaw);
     const fwdZ = Math.cos(yaw);
@@ -908,6 +1165,9 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
         // Fúria Suprema: crimson-gold explosive cleave + ground shockwave + rising pillars
         const crimson = 0xff2752;
         const gold = 0xffb82e;
+        const groundWaveX = x + fwdX * 0.85;
+        const groundWaveZ = z + fwdZ * 0.85;
+        const groundWaveY = sampleGroundY(groundWaveX, groundWaveZ);
         spawnSlash({
           x: x + fwdX * 0.75,
           y: y + 1.15,
@@ -936,10 +1196,19 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
           spinSpeed: -4.6,
           additive: true,
         });
+        spawnGroundCracks(
+          groundWaveX,
+          groundWaveY,
+          groundWaveZ,
+          yaw,
+          pulseIdx === 0 ? 5.8 : 6.7,
+          0.88,
+          pulseIdx === 0 ? 0.96 : 0.88,
+        );
         spawnRing({
-          x: x + fwdX * 0.85,
-          y: y + 0.08,
-          z: z + fwdZ * 0.85,
+          x: groundWaveX,
+          y: groundWaveY + 0.08,
+          z: groundWaveZ,
           colorHex: crimson,
           startScale: 0.55,
           endScale: 3.9,
@@ -947,9 +1216,9 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
           opacity: 0.94,
         });
         spawnRing({
-          x: x + fwdX * 0.85,
-          y: y + 0.12,
-          z: z + fwdZ * 0.85,
+          x: groundWaveX,
+          y: groundWaveY + 0.12,
+          z: groundWaveZ,
           colorHex: gold,
           startScale: 0.4,
           endScale: 3.0,
@@ -959,19 +1228,45 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
         for (let p = 0; p < 3; p++) {
           const offsetAngle = yaw + (p - 1) * 0.55;
           const dist = 1.45;
+          const pillarX = x + Math.sin(offsetAngle) * dist;
+          const pillarZ = z + Math.cos(offsetAngle) * dist;
+          const pillarGroundY = sampleGroundY(pillarX, pillarZ);
           spawnBeam({
-            x: x + Math.sin(offsetAngle) * dist,
-            y: y + 0.05,
-            z: z + Math.cos(offsetAngle) * dist,
+            x: pillarX,
+            y: pillarGroundY + 0.05,
+            z: pillarZ,
             colorHex: p === 1 ? gold : crimson,
             startScale: new THREE.Vector3(0.48, 0.5, 0.48),
             endScale: new THREE.Vector3(1.15, 3.2, 1.15),
             maxLife: 0.44,
             opacity: 0.86,
           });
+          spawnDustBurst(
+            pillarX,
+            pillarGroundY + 0.04,
+            pillarZ,
+            pulseIdx === 0 ? 5 : 4,
+            1.15,
+            [0xc5b4a2, 0x918276],
+          );
+          spawnGroundDebris(
+            pillarX,
+            pillarGroundY,
+            pillarZ,
+            pulseIdx === 0 ? 8 : 6,
+            fwdX * 0.3,
+            fwdZ * 0.3,
+          );
         }
         spawnSparkBurst(x + fwdX * 1.4, y + 1.0, z + fwdZ * 1.4, 26, crimson, 6.2, 1.4, fwdX, fwdZ);
-        spawnDustBurst(x + fwdX * 1.2, y + 0.1, z + fwdZ * 1.2, 10, 1.3);
+        spawnDustBurst(
+          groundWaveX,
+          groundWaveY + 0.04,
+          groundWaveZ,
+          10,
+          1.3,
+          [0xc5b4a2, 0x918276],
+        );
         pulseLight(x + fwdX * 1.2, y + 1.35, z + fwdZ * 1.2, crimson, 4.8, 0.36);
         break;
       }
@@ -1181,6 +1476,21 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
       b.mat.opacity = b.baseOpacity * (1 - t);
     }
 
+    for (const crack of groundCrackPool) {
+      if (!crack.active) continue;
+      crack.life += safeDt;
+      if (crack.life >= crack.maxLife) {
+        crack.active = false;
+        crack.mesh.visible = false;
+        continue;
+      }
+      const t = crack.life / crack.maxLife;
+      const easeOut = 1 - Math.pow(1 - t, 2.4);
+      const scale = THREE.MathUtils.lerp(crack.startScale, crack.endScale, easeOut);
+      crack.mesh.scale.set(scale, scale, 1);
+      crack.mat.opacity = crack.baseOpacity * Math.pow(1 - t, 1.25);
+    }
+
     // Billboard sparks toward camera in single InstancedMesh
     let activeSparkCount = 0;
     _dummy.lookAt(cameraPos);
@@ -1242,6 +1552,52 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
       dustInst.instanceMatrix.needsUpdate = true;
       if (dustInst.instanceColor) dustInst.instanceColor.needsUpdate = true;
     }
+
+    let activeGroundDebrisCount = 0;
+    for (const stone of groundDebris) {
+      if (!stone.active) continue;
+      stone.life += safeDt;
+      if (stone.life >= stone.maxLife) {
+        stone.active = false;
+        continue;
+      }
+      const t = stone.life / stone.maxLife;
+      stone.vy -= 10.5 * safeDt;
+      stone.x += stone.vx * safeDt;
+      stone.y += stone.vy * safeDt;
+      stone.z += stone.vz * safeDt;
+      stone.rotationX += stone.spinX * safeDt;
+      stone.rotationY += stone.spinY * safeDt;
+      stone.rotationZ += stone.spinZ * safeDt;
+
+      const floorY = stone.groundY + stone.scale * 0.3;
+      if (stone.y < floorY) {
+        stone.y = floorY;
+        if (stone.vy < -0.8) {
+          stone.vy = -stone.vy * 0.22;
+          stone.vx *= 0.72;
+          stone.vz *= 0.72;
+        } else {
+          stone.vy = 0;
+          stone.vx *= 0.9;
+          stone.vz *= 0.9;
+        }
+      }
+
+      _dummy.position.set(stone.x, stone.y, stone.z);
+      _dummy.rotation.set(stone.rotationX, stone.rotationY, stone.rotationZ);
+      const fadeScale = Math.max(0.08, 1 - t * 0.78);
+      _dummy.scale.setScalar(stone.scale * fadeScale);
+      _dummy.updateMatrix();
+      groundDebrisInst.setMatrixAt(activeGroundDebrisCount, _dummy.matrix);
+      groundDebrisInst.setColorAt(activeGroundDebrisCount, stone.color);
+      activeGroundDebrisCount++;
+    }
+    groundDebrisInst.count = activeGroundDebrisCount;
+    if (activeGroundDebrisCount > 0) {
+      groundDebrisInst.instanceMatrix.needsUpdate = true;
+      if (groundDebrisInst.instanceColor) groundDebrisInst.instanceColor.needsUpdate = true;
+    }
   };
 
   return {
@@ -1253,18 +1609,23 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
       scene.remove(vfxRoot);
       slashTex.dispose();
       glowTex.dispose();
+      groundCrackTex.dispose();
       slashGeo.dispose();
       ringGeo.dispose();
       beamGeo.dispose();
+      groundCrackGeo.dispose();
       sparkQuadGeo.dispose();
       sparkInstMat.dispose();
       dustQuadGeo.dispose();
       dustInstMat.dispose();
+      groundDebrisGeo.dispose();
+      groundDebrisMat.dispose();
       trailGeo.dispose();
       trailMat.dispose();
       for (const s of slashPool) s.mat.dispose();
       for (const r of ringPool) r.mat.dispose();
       for (const b of beamPool) b.mat.dispose();
+      for (const crack of groundCrackPool) crack.mat.dispose();
     },
   };
 }

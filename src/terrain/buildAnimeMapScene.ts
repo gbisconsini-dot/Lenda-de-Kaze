@@ -822,6 +822,7 @@ export function mountAnimeMapScene(
                 kaelState.z,
                 kaelState.yaw,
                 kaelState.weaponId,
+                (wx, wz) => groundHeightAt(wx, wz, currentSeed),
               );
             }
           });
