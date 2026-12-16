@@ -75,6 +75,7 @@ export interface KaelHudSnapshot {
 export interface AnimeMapCallbacks {
   onWebGLUnavailable?: () => void;
   onKaelLoaded?: () => void;
+  onKaelLoadError?: () => void;
   onKaelHudChange?: (hud: KaelHudSnapshot) => void;
   onPlayerHealthChange?: (health: number) => void;
 }
@@ -596,9 +597,14 @@ export function mountAnimeMapScene(
       kael.group.position.set(kaelState.x, kaelState.y, kaelState.z);
       kael.group.rotation.y = kaelState.yaw;
       scene.add(kael.group);
+      // Scenery is heavy (some uploaded GLBs are 14-21 MB); only start streaming it once
+      // Kael is already on screen so the player never waits on the world to appear.
+      window.setTimeout(() => scenerySystem.start(), 350);
     })
     .catch((err) => {
       console.error('Failed to load Kael character:', err);
+      callbacks.onKaelLoadError?.();
+      window.setTimeout(() => scenerySystem.start(), 350);
     });
 
   // Smooth lighting & camera transition targets

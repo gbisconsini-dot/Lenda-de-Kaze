@@ -37,6 +37,7 @@ export default function App() {
   const [weaponState, setWeaponState] = useState<KaelWeaponState>('drawn');
   const [cooldowns, setCooldowns] = useState<KaelCooldowns>(createInitialCooldowns);
   const [kaelReady, setKaelReady] = useState(false);
+  const [kaelError, setKaelError] = useState(false);
   const [playerHealth, setPlayerHealth] = useState(100);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [webglError, setWebglError] = useState(false);
@@ -48,6 +49,7 @@ export default function App() {
     const result = mountAnimeMapScene(mount, INITIAL_SEED, 'morning', {
       onWebGLUnavailable: () => setWebglError(true),
       onKaelLoaded: () => setKaelReady(true),
+      onKaelLoadError: () => setKaelError(true),
       onPlayerHealthChange: setPlayerHealth,
       onKaelHudChange: (hud) => {
         setActiveAnim(hud.activeAnim);
@@ -121,6 +123,7 @@ export default function App() {
       data-lighting={lighting}
       data-camera={cameraPreset}
       data-kael-ready={kaelReady ? 'true' : 'false'}
+      data-kael-error={kaelError ? 'true' : 'false'}
       data-kael-anim={activeAnim}
       data-kael-skill={activeSkill ?? 'none'}
       data-kael-combo={comboStage}
@@ -158,6 +161,7 @@ export default function App() {
           weaponState={weaponState}
           cooldowns={cooldowns}
           kaelReady={kaelReady}
+          kaelError={kaelError}
           playerHealth={playerHealth}
           dockCollapsed={dockCollapsed}
           onToggleDock={() => setDockCollapsed((prev) => !prev)}

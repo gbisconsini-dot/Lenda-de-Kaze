@@ -43,6 +43,7 @@ interface TerrainHudProps {
   weaponState: KaelWeaponState;
   cooldowns: KaelCooldowns;
   kaelReady: boolean;
+  kaelError: boolean;
   playerHealth: number;
   dockCollapsed: boolean;
   onToggleDock: () => void;
@@ -133,6 +134,7 @@ export function TerrainHud({
   weaponState,
   cooldowns,
   kaelReady,
+  kaelError,
   playerHealth,
   dockCollapsed,
   onToggleDock,
@@ -151,6 +153,30 @@ export function TerrainHud({
 
   return (
     <>
+      {!kaelReady && (
+        <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center p-6">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-2.5 rounded-xl bg-white/92 px-4 py-2.5 text-xs font-medium text-slate-700 shadow-sm ring-1 ring-slate-900/10 sm:text-sm"
+          >
+            {kaelError ? (
+              <span className="text-rose-700">
+                Não foi possível carregar o Kael. Recarregue a página (Ctrl+Shift+R).
+              </span>
+            ) : (
+              <>
+                <span
+                  className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-300 border-t-emerald-600"
+                  aria-hidden="true"
+                />
+                <span>Carregando Kael…</span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Minimal top-left title & compact control summary */}
       <header className="pointer-events-none fixed top-3 left-3 z-10 max-w-[calc(100vw-1.5rem)] sm:top-5 sm:left-6">
         <div className="pointer-events-auto inline-block rounded-xl bg-white/94 px-3 py-2 shadow-sm ring-1 ring-slate-900/10 sm:px-4 sm:py-2.5">

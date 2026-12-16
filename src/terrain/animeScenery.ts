@@ -17,6 +17,11 @@ import {
 } from './sceneryLayout';
 
 export interface AnimeScenerySystem {
+  /**
+   * Begins streaming scenery models. Called only after Kael has spawned so the heavy scenery
+   * downloads/decodes never compete with the player character during the first seconds.
+   */
+  start: () => void;
   /** Re-evaluates seed-driven placements (forest groves, outcrops) without reloading assets. */
   setSeed: (seed: number) => void;
   /** Solid circles for buildings/ruins so Kael and enemies cannot walk through them. */
@@ -30,12 +35,18 @@ interface SceneryInstanceRecord {
   object: THREE.Object3D;
 }
 
+/** Max concurrent model downloads/decodes; keeps main-thread jank low on weaker machines. */
+const MAX_CONCURRENT_LOADS = 2;
+
+/** Very large models that must be streamed last so they never delay gameplay-visible props. */
+const HEAVY_SCENERY_ASSETS = new Set<SceneryAssetId>(['treasure_chest', 'witch_pumpkin']);
+
 /**
  * Loads the hand-authored village + crystal ruins landmarks and seed-driven natural scenery
  * (forest groves, rock outcrops) into the expanded Vale Celadon world.
  *
- * Assets stream asynchronously in two waves so the terrain and Kael appear immediately; each
- * template is downloaded once and visual instances are cheap clones sharing geometry/materials.
+ * Assets stream asynchronously in two throttled waves after `start()` is called; each template
+ * is downloaded once and visual instances are cheap clones sharing geometry/materials.
  */
 export function createAnimeScenerySystem(
   scene: THREE.Scene,
@@ -54,13 +65,18 @@ export function createAnimeScenerySystem(
   scene.add(group);
 
   let disposed = false;
+  let started = false;
   let seed = initialSeed;
   let loadedAssetCount = 0;
+  let activeLoads = 0;
 
   const templates = new Map<SceneryAssetId, THREE.Group>();
   const pendingTimers = new Set<number>();
   const failedAssets = new Set<SceneryAssetId>();
   const loadingAssets = new Set<SceneryAssetId>();
+  const queuedAssets = new Set<SceneryAssetId>();
+  const queue: SceneryAssetId[] = [];
+  const settleCallbacks = new Map<SceneryAssetId, () => void>();
   const instances = new Map<string, SceneryInstanceRecord>();
   let currentPlacements: SceneryPlacement[] = [];
 
@@ -111,6 +127,27 @@ export function createAnimeScenerySystem(
     return holder;
   };
 
+  const instantiate = (p: SceneryPlacement): void => {
+    const template = templates.get(p.asset);
+    if (!template || instances.has(p.id)) return;
+    const object = template.clone(true);
+    object.name = `Scenery:${p.id}`;
+    object.position.set(p.x, computeY(p), p.z);
+    object.rotation.y = p.rotationY;
+    if (p.scaleMul) object.scale.multiplyScalar(p.scaleMul);
+    group.add(object);
+    instances.set(p.id, { placement: p, object });
+  };
+
+  const instantiatePending = (): void => {
+    if (disposed) return;
+    for (const p of currentPlacements) {
+      if (!instances.has(p.id) && templates.has(p.asset)) {
+        instantiate(p);
+      }
+    }
+  };
+
   const loadTemplate = async (assetId: SceneryAssetId): Promise<void> => {
     if (
       disposed ||
@@ -146,28 +183,52 @@ export function createAnimeScenerySystem(
     }
   };
 
-  const instantiate = (p: SceneryPlacement): void => {
-    const template = templates.get(p.asset);
-    if (!template || instances.has(p.id)) return;
-    const object = template.clone(true);
-    object.name = `Scenery:${p.id}`;
-    object.position.set(p.x, computeY(p), p.z);
-    object.rotation.y = p.rotationY;
-    if (p.scaleMul) object.scale.multiplyScalar(p.scaleMul);
-    group.add(object);
-    instances.set(p.id, { placement: p, object });
+  const pumpQueue = (): void => {
+    if (disposed || !started) return;
+    while (activeLoads < MAX_CONCURRENT_LOADS && queue.length > 0) {
+      const id = queue.shift()!;
+      queuedAssets.delete(id);
+      if (templates.has(id) || loadingAssets.has(id) || failedAssets.has(id)) {
+        const skippedCb = settleCallbacks.get(id);
+        settleCallbacks.delete(id);
+        skippedCb?.();
+        continue;
+      }
+      activeLoads++;
+      void loadTemplate(id).finally(() => {
+        activeLoads--;
+        const cb = settleCallbacks.get(id);
+        settleCallbacks.delete(id);
+        cb?.();
+        pumpQueue();
+      });
+    }
   };
 
-  const instantiatePending = (): void => {
-    if (disposed) return;
-    for (const p of currentPlacements) {
-      if (instances.has(p.id)) continue;
-      if (templates.has(p.asset)) {
-        instantiate(p);
-      } else if (!failedAssets.has(p.asset)) {
-        void loadTemplate(p.asset);
-      }
+  const enqueueAsset = (assetId: SceneryAssetId, onSettled?: () => void): void => {
+    if (!started || disposed) {
+      onSettled?.();
+      return;
     }
+    if (templates.has(assetId) || failedAssets.has(assetId)) {
+      onSettled?.();
+      return;
+    }
+    if (loadingAssets.has(assetId) || queuedAssets.has(assetId)) {
+      // Already in flight: chain our callback onto its eventual settlement.
+      if (onSettled) {
+        const previous = settleCallbacks.get(assetId);
+        settleCallbacks.set(assetId, () => {
+          previous?.();
+          onSettled();
+        });
+      }
+      return;
+    }
+    queuedAssets.add(assetId);
+    queue.push(assetId);
+    if (onSettled) settleCallbacks.set(assetId, onSettled);
+    pumpQueue();
   };
 
   const hash = (a: number, b: number): number => valueNoise2D(a, b, seed);
@@ -194,21 +255,40 @@ export function createAnimeScenerySystem(
 
   rebuild();
 
-  // Wave 2 (heavier props) starts once every wave-1 asset has settled.
-  const wave1Ids = (Object.keys(SCENERY_ASSETS) as SceneryAssetId[]).filter(
-    (id) => SCENERY_ASSETS[id].wave === 1,
-  );
-  const wave2Ids = (Object.keys(SCENERY_ASSETS) as SceneryAssetId[]).filter(
-    (id) => SCENERY_ASSETS[id].wave === 2,
-  );
-  void Promise.allSettled(wave1Ids.map((id) => loadTemplate(id))).then(() => {
-    if (disposed) return;
-    const wave2Timer = window.setTimeout(() => {
-      if (disposed) return;
-      wave2Ids.forEach((id) => void loadTemplate(id));
-    }, 60);
-    pendingTimers.add(wave2Timer);
-  });
+  const later = (fn: () => void, ms: number): void => {
+    const timer = window.setTimeout(() => {
+      pendingTimers.delete(timer);
+      fn();
+    }, ms);
+    pendingTimers.add(timer);
+  };
+
+  const start = (): void => {
+    if (started || disposed) return;
+    started = true;
+    const allIds = Object.keys(SCENERY_ASSETS) as SceneryAssetId[];
+    const wave1Ids = allIds.filter((id) => SCENERY_ASSETS[id].wave === 1);
+    const wave2Ids = allIds
+      .filter((id) => SCENERY_ASSETS[id].wave === 2)
+      .sort((a, b) => Number(HEAVY_SCENERY_ASSETS.has(a)) - Number(HEAVY_SCENERY_ASSETS.has(b)));
+
+    let remainingWave1 = wave1Ids.length;
+    if (remainingWave1 === 0) {
+      later(() => wave2Ids.forEach((id) => enqueueAsset(id)), 600);
+      return;
+    }
+    wave1Ids.forEach((id) => {
+      enqueueAsset(id, () => {
+        remainingWave1--;
+        if (remainingWave1 > 0) return;
+        // Give the render loop a quiet moment before streaming the heavier wave-2 props.
+        later(() => {
+          if (disposed) return;
+          wave2Ids.forEach((wave2Id) => enqueueAsset(wave2Id));
+        }, 800);
+      });
+    });
+  };
 
   const setSeed = (nextSeed: number): void => {
     if (disposed || nextSeed === seed) return;
@@ -233,8 +313,12 @@ export function createAnimeScenerySystem(
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    started = false;
     pendingTimers.forEach((id) => window.clearTimeout(id));
     pendingTimers.clear();
+    queue.length = 0;
+    queuedAssets.clear();
+    settleCallbacks.clear();
     clearInstances();
     for (const template of templates.values()) {
       template.traverse((child) => {
@@ -254,6 +338,7 @@ export function createAnimeScenerySystem(
   };
 
   return {
+    start,
     setSeed,
     getCollisionPlacements,
     getLoadedAssetCount: () => loadedAssetCount,
