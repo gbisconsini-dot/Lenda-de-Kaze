@@ -620,6 +620,11 @@ export function mountAnimeMapScene(
     skyUniforms.uHorizonColor.value.lerp(_color, dampAlpha);
     _color.set(p.cloudColor);
     skyUniforms.uCloudColor.value.lerp(_color, dampAlpha);
+    skyUniforms.uNightAmount.value = THREE.MathUtils.lerp(
+      skyUniforms.uNightAmount.value,
+      p.nightAmount,
+      dampAlpha,
+    );
 
     _color.set(p.fogColor);
     if (scene.background instanceof THREE.Color) {
@@ -631,6 +636,7 @@ export function mountAnimeMapScene(
     }
 
     _color.set(p.sunColor);
+    skyUniforms.uSunGlowColor.value.lerp(_color, dampAlpha);
     sunLight.color.lerp(_color, dampAlpha);
     sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, p.sunIntensity, dampAlpha);
     _targetPos.set(...p.sunPosition);

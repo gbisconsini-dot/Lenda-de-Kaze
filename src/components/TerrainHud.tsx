@@ -5,6 +5,7 @@ import {
   Crosshair,
   Crown,
   Flame,
+  Moon,
   RefreshCw,
   Shield,
   Sparkles,
@@ -52,7 +53,7 @@ interface TerrainHudProps {
   onResetIdle: () => void;
 }
 
-const LIGHTING_ORDER: LightingPresetId[] = ['morning', 'noon', 'sunset'];
+const LIGHTING_ORDER: LightingPresetId[] = ['morning', 'noon', 'sunset', 'night'];
 const CAMERA_ORDER: CameraPresetId[] = ['overview', 'center', 'hills'];
 
 const ACCENT_STYLES: Record<
@@ -142,6 +143,7 @@ export function TerrainHud({
 }: TerrainHudProps) {
   const activeAnimLabel = KAEL_ANIM_MAP[activeAnim]?.label ?? 'Guarda';
   const isSheathed = weaponState === 'sheathed' || weaponState === 'sheathing';
+  const LightingIcon = lighting === 'night' ? Moon : Sun;
 
   return (
     <>
@@ -381,8 +383,10 @@ export function TerrainHud({
                 role="group"
                 aria-label="Iluminação"
               >
-                <Sun
-                  className="mx-1 hidden h-3.5 w-3.5 shrink-0 text-amber-500 sm:block"
+                <LightingIcon
+                  className={`mx-1 hidden h-3.5 w-3.5 shrink-0 sm:block ${
+                    lighting === 'night' ? 'text-indigo-400' : 'text-amber-500'
+                  }`}
                   aria-hidden="true"
                 />
                 {LIGHTING_ORDER.map((id) => {
@@ -396,7 +400,9 @@ export function TerrainHud({
                       aria-pressed={active}
                       className={`min-h-8 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600 sm:px-2.5 sm:text-xs ${
                         active
-                          ? 'bg-white text-slate-900 shadow-xs'
+                          ? id === 'night'
+                            ? 'bg-slate-800 text-indigo-100 shadow-xs'
+                            : 'bg-white text-slate-900 shadow-xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >

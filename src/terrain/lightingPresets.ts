@@ -1,4 +1,4 @@
-export type LightingPresetId = 'morning' | 'noon' | 'sunset';
+export type LightingPresetId = 'morning' | 'noon' | 'sunset' | 'night';
 
 export interface LightingPreset {
   id: LightingPresetId;
@@ -19,6 +19,7 @@ export interface LightingPreset {
   fillIntensity: number;
   rimColor: string;
   rimStrength: number;
+  nightAmount: number;
 }
 
 export const LIGHTING_PRESETS: Record<LightingPresetId, LightingPreset> = {
@@ -41,6 +42,7 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingPreset> = {
     fillIntensity: 0.45,
     rimColor: '#fff3cc',
     rimStrength: 0.24,
+    nightAmount: 0,
   },
   noon: {
     id: 'noon',
@@ -61,6 +63,7 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingPreset> = {
     fillIntensity: 0.42,
     rimColor: '#ffffff',
     rimStrength: 0.2,
+    nightAmount: 0,
   },
   sunset: {
     id: 'sunset',
@@ -81,6 +84,28 @@ export const LIGHTING_PRESETS: Record<LightingPresetId, LightingPreset> = {
     fillIntensity: 0.5,
     rimColor: '#ffd1a3',
     rimStrength: 0.34,
+    nightAmount: 0,
+  },
+  night: {
+    id: 'night',
+    label: 'Noite Estrelada',
+    skyTop: '#050a1d',
+    skyMid: '#111b3c',
+    skyHorizon: '#26385d',
+    cloudColor: '#9296c9',
+    fogColor: '#111a2c',
+    fogDensity: 0.011,
+    sunColor: '#8191d2',
+    sunIntensity: 0.22,
+    sunPosition: [-52, 12, -84],
+    hemiSky: '#6577ad',
+    hemiGround: '#172328',
+    hemiIntensity: 0.44,
+    fillColor: '#58649e',
+    fillIntensity: 0.24,
+    rimColor: '#91a0ff',
+    rimStrength: 0.38,
+    nightAmount: 1,
   },
 };
 

@@ -325,7 +325,7 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
   const glowTex = createRadialGlowTexture();
   const groundCrackTex = createGroundCrackTexture();
   const slashGeo = createCrescentSlashGeometry();
-  const ringGeo = new THREE.RingGeometry(0.68, 1.0, 26);
+  const ringGeo = new THREE.RingGeometry(0.72, 1.0, 44);
   ringGeo.rotateX(-Math.PI / 2);
   const beamGeo = new THREE.CylinderGeometry(0.06, 0.34, 1.0, 10, 1, true);
   beamGeo.translate(0, 0.5, 0);
@@ -462,8 +462,8 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
     map: glowTex,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.95,
-    blending: THREE.NormalBlending,
+    opacity: 0.86,
+    blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -600,8 +600,8 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
     map: slashTex,
     color: 0x7df9c6,
     transparent: true,
-    opacity: 0.9,
-    blending: THREE.NormalBlending,
+    opacity: 0.88,
+    blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -881,6 +881,39 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
     }
   };
 
+  const spawnGroundRipple = (
+    x: number,
+    groundY: number,
+    z: number,
+    colorHex: number,
+    endScale: number,
+    maxLife: number,
+    opacity = 0.78,
+    coreColorHex = 0xffffff,
+  ) => {
+    spawnRing({
+      x,
+      y: groundY + 0.045,
+      z,
+      colorHex,
+      startScale: 0.18,
+      endScale,
+      maxLife,
+      opacity,
+    });
+    spawnRing({
+      x,
+      y: groundY + 0.065,
+      z,
+      colorHex: coreColorHex,
+      startScale: 0.12,
+      endScale: endScale * 0.72,
+      maxLife: maxLife * 0.78,
+      opacity: opacity * 0.72,
+      additive: true,
+    });
+  };
+
   const getWeaponAccentHex = (weaponId: KaelWeaponId) =>
     weaponId === 'crimsonKatana' ? 0xff5a7a : 0x52f2b8;
 
@@ -930,6 +963,11 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
           additive: true,
         });
         spawnSparkBurst(x + fwdX * 1.15, y + 1.1, z + fwdZ * 1.15, 12, baseColor, 3.8, 1.05, fwdX, fwdZ);
+        const hitX = x + fwdX * 1.05;
+        const hitZ = z + fwdZ * 1.05;
+        const hitGroundY = sampleGroundY(hitX, hitZ);
+        spawnGroundRipple(hitX, hitGroundY, hitZ, baseColor, 1.35, 0.26, 0.62);
+        spawnDustBurst(hitX, hitGroundY + 0.03, hitZ, 4, 0.72, [0xc7d0d7, 0x82909c]);
         pulseLight(x + fwdX * 1.0, y + 1.2, z + fwdZ * 1.0, baseColor, 2.4, 0.2);
         break;
       }
@@ -965,6 +1003,11 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
           additive: true,
         });
         spawnSparkBurst(x + fwdX * 1.2, y + 1.05, z + fwdZ * 1.2, 13, baseColor, 4.2, 1.1, fwdX, fwdZ);
+        const hitX = x + fwdX * 1.12;
+        const hitZ = z + fwdZ * 1.12;
+        const hitGroundY = sampleGroundY(hitX, hitZ);
+        spawnGroundRipple(hitX, hitGroundY, hitZ, baseColor, 1.55, 0.3, 0.68);
+        spawnDustBurst(hitX, hitGroundY + 0.03, hitZ, 5, 0.82, [0xc7d0d7, 0x82909c]);
         pulseLight(x + fwdX * 1.0, y + 1.2, z + fwdZ * 1.0, baseColor, 2.6, 0.22);
         break;
       }
@@ -998,16 +1041,12 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
           spinSpeed: 4.8,
           additive: true,
         });
-        spawnRing({
-          x: x + fwdX * 0.9,
-          y: y + 0.08,
-          z: z + fwdZ * 0.9,
-          colorHex: baseColor,
-          startScale: 0.6,
-          endScale: 2.9,
-          maxLife: 0.42,
-          opacity: 0.84,
-        });
+        const hitX = x + fwdX * 1.0;
+        const hitZ = z + fwdZ * 1.0;
+        const hitGroundY = sampleGroundY(hitX, hitZ);
+        spawnGroundRipple(hitX, hitGroundY, hitZ, baseColor, 3.15, 0.42, 0.86, 0xffe696);
+        spawnDustBurst(hitX, hitGroundY + 0.03, hitZ, 9, 1.25, [0xc5b4a2, 0x918276]);
+        spawnGroundDebris(hitX, hitGroundY, hitZ, 7, fwdX * 0.4, fwdZ * 0.4);
         spawnSparkBurst(x + fwdX * 1.35, y + 1.05, z + fwdZ * 1.35, 20, 0xffe082, 5.2, 1.25, fwdX, fwdZ);
         pulseLight(x + fwdX * 1.2, y + 1.3, z + fwdZ * 1.2, baseColor, 3.8, 0.3);
         break;
@@ -1028,6 +1067,21 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
           vx: fwdX * 2.5,
           vz: fwdZ * 2.5,
           opacity: 0.92,
+        });
+        spawnRing({
+          x: x - fwdX * 0.12,
+          y: y + 0.96,
+          z: z - fwdZ * 0.12,
+          pitch: Math.PI * 0.5,
+          yaw,
+          colorHex: 0xe8fbff,
+          startScale: 0.28,
+          endScale: 1.38,
+          maxLife: 0.3,
+          vx: fwdX * 2.0,
+          vz: fwdZ * 2.0,
+          opacity: 0.72,
+          additive: true,
         });
         spawnBeam({
           x: x + fwdX * 0.2,
@@ -1057,6 +1111,9 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
           opacity: 0.92,
         });
         spawnSparkBurst(x + fwdX * 0.6, y + 0.95, z + fwdZ * 0.6, 16, cyan, 5.5, 1.2, -fwdX, -fwdZ);
+        const dashGroundY = sampleGroundY(x, z);
+        spawnDustBurst(x, dashGroundY + 0.03, z, 7, 1.1, [0xcbd5dc, 0x8797a6]);
+        spawnGroundDebris(x, dashGroundY, z, 5, -fwdX * 0.55, -fwdZ * 0.55);
         pulseLight(x + fwdX * 0.8, y + 1.1, z + fwdZ * 0.8, cyan, 3.4, 0.28);
         break;
       }
@@ -1107,6 +1164,22 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
           vz: fwdZ * 4.5,
           opacity: 0.92,
         });
+        spawnRing({
+          x: x + fwdX * 2.0,
+          y: y + 1.06,
+          z: z + fwdZ * 2.0,
+          pitch: Math.PI * 0.5,
+          yaw,
+          colorHex: 0xc8fff5,
+          startScale: 0.18,
+          endScale: 1.18,
+          maxLife: 0.23,
+          vx: fwdX * 1.8,
+          vz: fwdZ * 1.8,
+          opacity: 0.78,
+          additive: true,
+        });
+        spawnSparkBurst(x + fwdX * 2.0, y + 1.06, z + fwdZ * 2.0, 10, 0xc8fff5, 6.1, 1.0, fwdX, fwdZ);
         spawnSparkBurst(x + fwdX * 1.7, y + 1.06, z + fwdZ * 1.7, 18, azure, 5.4, 1.25, fwdX, fwdZ);
         pulseLight(x + fwdX * 1.5, y + 1.1, z + fwdZ * 1.5, azure, 3.8, 0.26);
         break;
@@ -1144,17 +1217,25 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
           spinSpeed: pulseIdx % 2 === 0 ? 4.4 : -4.4,
           additive: true,
         });
-        if (pulseIdx === 1) {
-          spawnRing({
-            x: x + fwdX * 0.7,
-            y: y + 0.08,
-            z: z + fwdZ * 0.7,
-            colorHex: gold,
-            startScale: 0.65,
-            endScale: 3.0,
-            maxLife: 0.4,
-            opacity: 0.88,
-          });
+        const hitX = x + fwdX * 0.9;
+        const hitZ = z + fwdZ * 0.9;
+        const hitGroundY = sampleGroundY(hitX, hitZ);
+        const rippleScales = [1.5, 2.15, 3.25];
+        const rippleLives = [0.28, 0.34, 0.44];
+        const rippleOpacities = [0.58, 0.7, 0.88];
+        spawnGroundRipple(
+          hitX,
+          hitGroundY,
+          hitZ,
+          gold,
+          rippleScales[pulseIdx] ?? 1.5,
+          rippleLives[pulseIdx] ?? 0.28,
+          rippleOpacities[pulseIdx] ?? 0.58,
+          0xfff5c0,
+        );
+        if (pulseIdx === 2) {
+          spawnDustBurst(hitX, hitGroundY + 0.03, hitZ, 10, 1.5, [0xd5c09c, 0x98816a]);
+          spawnGroundDebris(hitX, hitGroundY, hitZ, 9, fwdX * 0.45, fwdZ * 0.45);
         }
         spawnSparkBurst(x + fwdX * 1.3, y + 1.08, z + fwdZ * 1.3, 16, gold, 4.8, 1.25, fwdX, fwdZ);
         pulseLight(x + fwdX * 1.1, y + 1.2, z + fwdZ * 1.1, gold, 3.6, 0.28);
@@ -1317,17 +1398,13 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
           spinSpeed: 3.8,
           additive: true,
         });
-        spawnRing({
-          x: x + fwdX * 0.9,
-          y: y + 0.08,
-          z: z + fwdZ * 0.9,
-          colorHex: violet,
-          startScale: 0.55,
-          endScale: 3.1,
-          maxLife: 0.42,
-          opacity: 0.9,
-        });
+        const hitX = x + fwdX * 0.95;
+        const hitZ = z + fwdZ * 0.95;
+        const hitGroundY = sampleGroundY(hitX, hitZ);
+        spawnGroundRipple(hitX, hitGroundY, hitZ, violet, 3.25, 0.42, 0.86, 0xf4c8ff);
+        spawnDustBurst(hitX, hitGroundY + 0.02, hitZ, 7, 1.05, [0x8d679f, 0x4a365c]);
         spawnSparkBurst(x + fwdX * 1.4, y + 1.1, z + fwdZ * 1.4, 22, magenta, 5.6, 1.35, fwdX, fwdZ);
+        spawnSparkBurst(x + fwdX * 1.55, y + 0.9, z + fwdZ * 1.55, 10, violet, 4.7, 0.95, fwdX, fwdZ);
         pulseLight(x + fwdX * 1.2, y + 1.25, z + fwdZ * 1.2, violet, 4.2, 0.3);
         break;
       }
@@ -1346,18 +1423,22 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
   ) => {
     const sparkColor = shattered ? 0xffd268 : 0xfff0b3;
     spawnSparkBurst(x, y, z, shattered ? 22 : 10, sparkColor, shattered ? 5.8 : 3.8, shattered ? 1.25 : 0.9);
-    spawnDustBurst(x, Math.max(0, y - radius * 0.4), z, shattered ? 12 : 5, radius);
+    const groundY = Math.max(0, y - radius * 0.4);
+    spawnDustBurst(x, groundY + 0.03, z, shattered ? 12 : 5, radius);
     if (shattered) {
-      spawnRing({
+      spawnGroundRipple(
         x,
-        y: Math.max(0.08, y - radius * 0.45),
+        groundY,
         z,
-        colorHex: 0xffe4a8,
-        startScale: radius * 0.6,
-        endScale: radius * 3.1,
-        maxLife: 0.42,
-        opacity: 0.85,
-      });
+        0xffe4a8,
+        radius * 3.1,
+        0.42,
+        0.85,
+        0xffffff,
+      );
+      spawnGroundDebris(x, groundY, z, 9, 0, 0);
+    } else {
+      spawnGroundRipple(x, groundY, z, 0xffe4a8, radius * 1.65, 0.28, 0.42);
     }
     pulseLight(x, y + 0.3, z, sparkColor, shattered ? 4.2 : 2.5, shattered ? 0.3 : 0.16);
   };
