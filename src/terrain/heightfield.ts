@@ -1,6 +1,58 @@
-export const MAP_RADIUS = 44;
-export const PLAYABLE_RADIUS = 28;
+export const MAP_RADIUS = 66;
+export const PLAYABLE_RADIUS = 50;
 export const FLAT_CENTER_RADIUS = 9.0;
+
+export const LAKE = {
+  centerX: 12,
+  centerZ: 9,
+  radiusX: 8.4,
+  radiusZ: 7.0,
+  surfaceY: 2.12,
+} as const;
+
+export const RIVER_START_Z = 13;
+export const RIVER_END_Z = MAP_RADIUS - 3;
+export const RIVER_HALF_WIDTH = 0.86;
+
+export function riverCenterX(z: number): number {
+  const distance = z - RIVER_START_Z;
+  return LAKE.centerX + 0.15 + Math.sin(distance * 0.16) * 1.35 + distance * 0.047;
+}
+
+export function riverSurfaceHeightAt(z: number): number {
+  return Math.max(-0.3, LAKE.surfaceY - Math.max(0, z - RIVER_START_Z) * 0.042);
+}
+
+export function waterSurfaceAt(x: number, z: number): number | null {
+  const lakeMetric = Math.hypot(
+    (x - LAKE.centerX) / LAKE.radiusX,
+    (z - LAKE.centerZ) / LAKE.radiusZ,
+  );
+  if (lakeMetric <= 1) return LAKE.surfaceY;
+  if (
+    z >= RIVER_START_Z - 2 &&
+    z <= RIVER_END_Z &&
+    Math.abs(x - riverCenterX(z)) <= RIVER_HALF_WIDTH
+  ) {
+    return riverSurfaceHeightAt(z);
+  }
+  return null;
+}
+
+/** Includes a controllable land margin, useful to keep rocks and foliage off the banks. */
+export function isWaterFootprint(x: number, z: number, margin = 0): boolean {
+  const lakeMetric = Math.hypot(
+    (x - LAKE.centerX) / LAKE.radiusX,
+    (z - LAKE.centerZ) / LAKE.radiusZ,
+  );
+  const lakeMargin = margin / Math.min(LAKE.radiusX, LAKE.radiusZ);
+  if (lakeMetric <= 1 + lakeMargin) return true;
+  return (
+    z >= RIVER_START_Z - 2 - margin &&
+    z <= RIVER_END_Z + margin &&
+    Math.abs(x - riverCenterX(z)) <= RIVER_HALF_WIDTH + margin
+  );
+}
 
 export type FlowerColorKind = 'sakura' | 'sunny' | 'periwinkle' | 'cream' | 'coral';
 
@@ -130,34 +182,48 @@ export function groundHeightAt(x: number, z: number, seed: number): number {
     Math.cos(angle * 5 - seedPhase * 1.3) * 0.35;
 
   const flatEnd = FLAT_CENTER_RADIUS + edgeWobble * 0.6;
-  if (dist <= flatEnd) {
-    return 0;
+  let terrainY = 0;
+  if (dist > flatEnd) {
+    // Smooth transition from flat center onto the convex rolling hills.
+    const riseBlend = smoothstep(flatEnd, flatEnd + 11.5, dist);
+    const peakCenter = 24.5;
+    const halfSpan = 21.5;
+    const normalizedOffset = (dist - peakCenter) / halfSpan;
+    const convexArch = Math.max(0.18, 1 - normalizedOffset * normalizedOffset * 0.78);
+
+    const hillNoise = fbm2D(x * 0.058, z * 0.058, seed + 13, 3);
+    const directionalLobe =
+      0.55 +
+      0.28 * Math.sin(angle * 2 + seedPhase * 0.7) +
+      0.17 * Math.cos(angle * 3 - seedPhase * 1.1);
+    const hillAmplitude = 3.25 + directionalLobe * 1.45 + hillNoise * 1.35;
+    const baseHeight = riseBlend * convexArch * Math.max(1.2, hillAmplitude);
+    const microRoll = riseBlend * fbm2D(x * 0.14, z * 0.14, seed + 71, 2) * 0.32;
+    terrainY = Math.max(0, baseHeight + microRoll);
   }
 
-  // Smooth transition from flat center onto the convex surrounding hills
-  const riseBlend = smoothstep(flatEnd, flatEnd + 11.5, dist);
+  // Shape a shallow bowl so the lake has a submerged bed and a broad natural bank.
+  const lakeMetric = Math.hypot(
+    (x - LAKE.centerX) / LAKE.radiusX,
+    (z - LAKE.centerZ) / LAKE.radiusZ,
+  );
+  const lakeBasin = 1 - smoothstep(1.0, 1.42, lakeMetric);
+  const lakeFloor = LAKE.surfaceY - 1.14;
+  const lakeShore = smoothstep(0.58, 1.0, lakeMetric);
+  const lakeBedProfile = lakeFloor + (LAKE.surfaceY - lakeFloor) * lakeShore;
+  terrainY += (lakeBedProfile - terrainY) * lakeBasin;
 
-  // Convex arch profile: rises smoothly to a rounded crown around r = 22..29m,
-  // then curves gently down on the far outer skirt so it reads as convex mounds
-  const peakCenter = 24.5;
-  const halfSpan = 21.5;
-  const normalizedOffset = (dist - peakCenter) / halfSpan;
-  const convexArch = Math.max(0.18, 1 - normalizedOffset * normalizedOffset * 0.78);
+  // A narrow, sloped channel feeds out of the lake and follows the procedural hillside.
+  if (z >= RIVER_START_Z - 3 && z <= RIVER_END_Z + 3) {
+    const riverDistance = Math.abs(x - riverCenterX(z));
+    const riverBed = 1 - smoothstep(RIVER_HALF_WIDTH + 0.12, 2.55, riverDistance);
+    const riverFloor = riverSurfaceHeightAt(z) - 0.52;
+    const riverShore = smoothstep(0, RIVER_HALF_WIDTH + 0.12, riverDistance);
+    const riverBedProfile = riverFloor + (riverSurfaceHeightAt(z) - riverFloor) * riverShore;
+    terrainY += (riverBedProfile - terrainY) * riverBed;
+  }
 
-  // Rolling organic hillock lobes around the perimeter
-  const hillNoise = fbm2D(x * 0.058, z * 0.058, seed + 13, 3);
-  const directionalLobe =
-    0.55 +
-    0.28 * Math.sin(angle * 2 + seedPhase * 0.7) +
-    0.17 * Math.cos(angle * 3 - seedPhase * 1.1);
-
-  const hillAmplitude = 3.25 + directionalLobe * 1.45 + hillNoise * 1.35;
-  const baseHeight = riseBlend * convexArch * Math.max(1.2, hillAmplitude);
-
-  // Gentle micro-undulation only outside the flat center
-  const microRoll = riseBlend * fbm2D(x * 0.14, z * 0.14, seed + 71, 2) * 0.32;
-
-  return Math.max(0, baseHeight + microRoll);
+  return terrainY;
 }
 
 export function groundNormalAt(
@@ -189,9 +255,9 @@ export function generateScatterPlacements(seed: number): ScatterData {
   const pebbles: PebblePlacement[] = [];
 
   // 1. Place scattered rock clusters (avoiding overlapping each other and leaving center clear)
-  const targetRocks = 18;
+  const targetRocks = 42;
   let rockAttempts = 0;
-  while (rocks.length < targetRocks && rockAttempts < 400) {
+  while (rocks.length < targetRocks && rockAttempts < 1000) {
     rockAttempts++;
     const angle = rng() * Math.PI * 2;
     // Place some near the edge of the flat meadow and others across the convex hills
@@ -212,7 +278,7 @@ export function generateScatterPlacements(seed: number): ScatterData {
         break;
       }
     }
-    if (overlaps) continue;
+    if (overlaps || isWaterFootprint(x, z, radius + 2.2)) continue;
 
     const y = groundHeightAt(x, z, seed);
     const subCount = 1 + Math.floor(rng() * 3);
@@ -271,15 +337,15 @@ export function generateScatterPlacements(seed: number): ScatterData {
 
   // 3. Place clustered grass tufts across meadow & convex hills
   const tuftPatchCenters: Array<{ x: number; z: number }> = [];
-  for (let p = 0; p < 42; p++) {
+  for (let p = 0; p < 72; p++) {
     const a = rng() * Math.PI * 2;
     const d = 1.6 + Math.sqrt(rng()) * (PLAYABLE_RADIUS - 1.6);
     tuftPatchCenters.push({ x: Math.cos(a) * d, z: Math.sin(a) * d });
   }
 
-  const targetTufts = 460;
+  const targetTufts = 900;
   let tuftAttempts = 0;
-  while (grassTufts.length < targetTufts && tuftAttempts < 1800) {
+  while (grassTufts.length < targetTufts && tuftAttempts < 2800) {
     tuftAttempts++;
     let x: number;
     let z: number;
@@ -297,7 +363,11 @@ export function generateScatterPlacements(seed: number): ScatterData {
       z = Math.sin(a) * r;
     }
 
-    if (Math.hypot(x, z) > PLAYABLE_RADIUS + 2 || isBlockedByRock(x, z, 0.35)) {
+    if (
+      Math.hypot(x, z) > PLAYABLE_RADIUS + 2 ||
+      isBlockedByRock(x, z, 0.35) ||
+      isWaterFootprint(x, z, 0.8)
+    ) {
       continue;
     }
 
@@ -325,7 +395,7 @@ export function generateScatterPlacements(seed: number): ScatterData {
     'coral',
   ];
 
-  const targetFlowers = 220;
+  const targetFlowers = 420;
   let flowerAttempts = 0;
   while (flowers.length < targetFlowers && flowerAttempts < 1200) {
     flowerAttempts++;
@@ -345,7 +415,11 @@ export function generateScatterPlacements(seed: number): ScatterData {
       z = Math.sin(a) * r;
     }
 
-    if (Math.hypot(x, z) > PLAYABLE_RADIUS + 1 || isBlockedByRock(x, z, 0.4)) {
+    if (
+      Math.hypot(x, z) > PLAYABLE_RADIUS + 1 ||
+      isBlockedByRock(x, z, 0.4) ||
+      isWaterFootprint(x, z, 0.42)
+    ) {
       continue;
     }
 

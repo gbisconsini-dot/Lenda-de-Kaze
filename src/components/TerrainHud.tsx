@@ -5,6 +5,7 @@ import {
   Crosshair,
   Crown,
   Flame,
+  Heart,
   Moon,
   RefreshCw,
   Shield,
@@ -42,6 +43,7 @@ interface TerrainHudProps {
   weaponState: KaelWeaponState;
   cooldowns: KaelCooldowns;
   kaelReady: boolean;
+  playerHealth: number;
   dockCollapsed: boolean;
   onToggleDock: () => void;
   onRegenerate: () => void;
@@ -131,6 +133,7 @@ export function TerrainHud({
   weaponState,
   cooldowns,
   kaelReady,
+  playerHealth,
   dockCollapsed,
   onToggleDock,
   onRegenerate,
@@ -144,6 +147,7 @@ export function TerrainHud({
   const activeAnimLabel = KAEL_ANIM_MAP[activeAnim]?.label ?? 'Guarda';
   const isSheathed = weaponState === 'sheathed' || weaponState === 'sheathing';
   const LightingIcon = lighting === 'night' ? Moon : Sun;
+  const healthPercent = Math.max(0, Math.min(100, playerHealth));
 
   return (
     <>
@@ -156,12 +160,31 @@ export function TerrainHud({
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-slate-600 tabular-nums sm:text-xs">
             <span>Mapa #{stats.seed}</span>
             <span aria-hidden="true">·</span>
+            <span>{stats.monsters} monstros</span>
+            <span aria-hidden="true">·</span>
             <span>
               {kaelReady
                 ? 'WASD Andar · Shift Correr · Espaço Pular · Clique Atacar · Q Bainha · 1–5 Skills'
                 : 'Carregando Kael…'}
             </span>
           </p>
+          <div className="mt-2 flex items-center gap-2" aria-label={`Vida do Kael: ${healthPercent}%`}>
+            <Heart className={`h-3.5 w-3.5 shrink-0 ${healthPercent < 30 ? 'fill-rose-500 text-rose-600' : 'fill-rose-400 text-rose-500'}`} aria-hidden="true" />
+            <div
+              className="h-2 w-32 overflow-hidden rounded-full bg-slate-200 ring-1 ring-slate-900/10"
+              role="progressbar"
+              aria-label="Vida do Kael"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={healthPercent}
+            >
+              <div
+                className={`h-full rounded-full transition-[width] duration-300 ${healthPercent < 30 ? 'bg-rose-600' : 'bg-gradient-to-r from-rose-500 to-emerald-400'}`}
+                style={{ width: `${healthPercent}%` }}
+              />
+            </div>
+            <span className="min-w-7 text-[10px] font-semibold tabular-nums text-slate-600">{healthPercent}</span>
+          </div>
         </div>
       </header>
 

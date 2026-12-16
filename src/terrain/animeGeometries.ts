@@ -15,7 +15,7 @@ import {
  * - Painterly vertex colors for anime cel-shaded warmth & depth
  */
 export function createTerrainGeometry(seed: number): THREE.BufferGeometry {
-  const segments = 128;
+  const segments = 188;
   const size = MAP_RADIUS * 2;
   const geo = new THREE.PlaneGeometry(size, size, segments, segments);
   geo.rotateX(-Math.PI / 2);
@@ -37,7 +37,7 @@ export function createTerrainGeometry(seed: number): THREE.BufferGeometry {
 
     // Clamp outer square corners gently into a broad continuous horizon skirt
     const h = groundHeightAt(x, z, seed);
-    const outerDrop = dist > 35 ? Math.min(2.2, (dist - 35) * 0.14) : 0;
+    const outerDrop = dist > 52 ? Math.min(2.6, (dist - 52) * 0.12) : 0;
     const y = h - outerDrop;
     pos.setY(i, y);
 

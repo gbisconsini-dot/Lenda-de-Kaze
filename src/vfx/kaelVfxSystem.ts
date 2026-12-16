@@ -296,6 +296,7 @@ export interface KaelVfxSystem {
     shattered: boolean,
     radius: number,
   ) => void;
+  emitEnemyImpact: (x: number, y: number, z: number, colorHex: number, heavy?: boolean) => void;
   updateTrail: (
     active: boolean,
     baseW: THREE.Vector3,
@@ -1443,6 +1444,31 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
     pulseLight(x, y + 0.3, z, sparkColor, shattered ? 4.2 : 2.5, shattered ? 0.3 : 0.16);
   };
 
+  const emitEnemyImpact = (
+    x: number,
+    y: number,
+    z: number,
+    colorHex: number,
+    heavy = false,
+  ) => {
+    spawnSparkBurst(x, y, z, heavy ? 18 : 10, colorHex, heavy ? 5.0 : 3.5, heavy ? 1.05 : 0.72);
+    pulseLight(x, y, z, colorHex, heavy ? 3.4 : 2.1, heavy ? 0.25 : 0.16);
+    if (heavy) {
+      spawnRing({
+        x,
+        y,
+        z,
+        pitch: Math.PI * 0.5,
+        colorHex,
+        startScale: 0.22,
+        endScale: 1.35,
+        maxLife: 0.32,
+        opacity: 0.68,
+        additive: true,
+      });
+    }
+  };
+
   const updateTrail = (
     active: boolean,
     baseW: THREE.Vector3,
@@ -1684,6 +1710,7 @@ export function createKaelVfxSystem(scene: THREE.Scene): KaelVfxSystem {
   return {
     triggerSkillVfx,
     emitRockImpact,
+    emitEnemyImpact,
     updateTrail,
     update,
     dispose: () => {

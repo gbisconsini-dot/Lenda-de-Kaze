@@ -26,6 +26,7 @@ export default function App() {
     grassTufts: 0,
     flowers: 0,
     rocks: 0,
+    monsters: 0,
   });
   const [lighting, setLighting] = useState<LightingPresetId>('morning');
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('overview');
@@ -36,6 +37,7 @@ export default function App() {
   const [weaponState, setWeaponState] = useState<KaelWeaponState>('drawn');
   const [cooldowns, setCooldowns] = useState<KaelCooldowns>(createInitialCooldowns);
   const [kaelReady, setKaelReady] = useState(false);
+  const [playerHealth, setPlayerHealth] = useState(100);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [webglError, setWebglError] = useState(false);
 
@@ -46,6 +48,7 @@ export default function App() {
     const result = mountAnimeMapScene(mount, INITIAL_SEED, 'morning', {
       onWebGLUnavailable: () => setWebglError(true),
       onKaelLoaded: () => setKaelReady(true),
+      onPlayerHealthChange: setPlayerHealth,
       onKaelHudChange: (hud) => {
         setActiveAnim(hud.activeAnim);
         setActiveSkill(hud.activeSkill);
@@ -155,6 +158,7 @@ export default function App() {
           weaponState={weaponState}
           cooldowns={cooldowns}
           kaelReady={kaelReady}
+          playerHealth={playerHealth}
           dockCollapsed={dockCollapsed}
           onToggleDock={() => setDockCollapsed((prev) => !prev)}
           onRegenerate={handleRegenerate}

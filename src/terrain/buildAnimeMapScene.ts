@@ -38,6 +38,7 @@ import {
   ScatterData,
   generateScatterPlacements,
   groundHeightAt,
+  waterSurfaceAt,
 } from './heightfield';
 import {
   CAMERA_PRESETS,
@@ -50,12 +51,15 @@ import {
   createDestructibleRocksManager,
 } from './destructibleRocks';
 import { createKaelVfxSystem } from '../vfx/kaelVfxSystem';
+import { AnimeEnemySystem, createAnimeEnemySystem } from './animeEnemies';
+import { AnimeWaterSystem, createAnimeWaterSystem } from './animeWater';
 
 export interface MapStats {
   seed: number;
   grassTufts: number;
   flowers: number;
   rocks: number;
+  monsters: number;
 }
 
 export interface KaelHudSnapshot {
@@ -71,6 +75,7 @@ export interface AnimeMapCallbacks {
   onWebGLUnavailable?: () => void;
   onKaelLoaded?: () => void;
   onKaelHudChange?: (hud: KaelHudSnapshot) => void;
+  onPlayerHealthChange?: (health: number) => void;
 }
 
 export interface AnimeMapController {
@@ -166,7 +171,7 @@ export function mountAnimeMapScene(
   controls.enableDamping = !isSoftwareGl;
   controls.dampingFactor = 0.06;
   controls.minDistance = 2;
-  controls.maxDistance = 25;
+  controls.maxDistance = 100;
   controls.enableRotate = true;
   controls.rotateSpeed = 0.78;
   controls.enableZoom = true;
@@ -336,8 +341,17 @@ export function mountAnimeMapScene(
   let currentSeed = initialSeed;
   let currentTerrainGeo: THREE.BufferGeometry | null = null;
   let currentRockGeos: RockVariantPair[] = [];
+  let waterSystem: AnimeWaterSystem | null = null;
+  let enemySystem: AnimeEnemySystem | null = null;
+
+  const sampleWalkableGround = (x: number, z: number) =>
+    waterSurfaceAt(x, z) ?? groundHeightAt(x, z, currentSeed);
 
   const clearWorldGroup = () => {
+    enemySystem?.dispose();
+    enemySystem = null;
+    waterSystem?.dispose();
+    waterSystem = null;
     while (worldGroup.children.length > 0) {
       const child = worldGroup.children[0];
       worldGroup.remove(child);
@@ -449,11 +463,20 @@ export function mountAnimeMapScene(
       worldGroup.add(pebbleInst);
     }
 
+    waterSystem = createAnimeWaterSystem(worldGroup, skyUniforms, seed);
+    enemySystem = createAnimeEnemySystem(
+      worldGroup,
+      seed,
+      scatter.rocks,
+      () => destructibleRocks.getActivePlacements(),
+    );
+
     return {
       seed,
       grassTufts: scatter.grassTufts.length,
       flowers: scatter.flowers.length,
       rocks: scatter.rocks.length,
+      monsters: enemySystem.getCount(),
     };
   };
 
@@ -469,6 +492,10 @@ export function mountAnimeMapScene(
   let kaelState: KaelLocomotionState = createInitialKaelState(
     groundHeightAt(0, 0, initialSeed),
   );
+  let playerHealth = 100;
+  let playerHitCooldown = 0;
+  let knockoutTimer = 0;
+  let wasInWater = false;
   let lastReportedAnim: KaelAnimId = 'idle';
   let lastReportedSkill: KaelSkillSlotId | null = null;
   let lastReportedCombo: 0 | 1 | 2 = 0;
@@ -499,7 +526,7 @@ export function mountAnimeMapScene(
     if (e.button === 0 && leftPointerDown) {
       leftPointerDown = false;
       const movedDist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
-      if (movedDist < 6) {
+      if (movedDist < 6 && playerHealth > 0) {
         skillQueued = 'basicCombo';
       }
     }
@@ -514,7 +541,7 @@ export function mountAnimeMapScene(
   renderer.domElement.addEventListener('pointercancel', onCanvasPointerCancel);
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.repeat) return;
+    if (e.repeat || playerHealth <= 0) return;
     pressedKeys.add(e.code);
     if (e.code === 'Space') {
       jumpQueued = true;
@@ -743,9 +770,40 @@ export function mountAnimeMapScene(
     skyUniforms.uTime.value = elapsed;
 
     applyLightingLerp(dt);
+    playerHitCooldown = Math.max(0, playerHitCooldown - dt);
+
+    if (playerHealth <= 0) {
+      knockoutTimer -= dt;
+      if (knockoutTimer <= 0) {
+        const spawnY = sampleWalkableGround(0, 0);
+        const shiftX = -kaelState.x;
+        const shiftY = spawnY - kaelState.y;
+        const shiftZ = -kaelState.z;
+        kaelState = createInitialKaelState(spawnY);
+        kael?.group.position.set(0, spawnY, 0);
+        camera.position.add(new THREE.Vector3(shiftX, shiftY, shiftZ));
+        controls.target.add(new THREE.Vector3(shiftX, shiftY, shiftZ));
+        desiredCamPos.add(new THREE.Vector3(shiftX, shiftY, shiftZ));
+        desiredCamTarget.add(new THREE.Vector3(shiftX, shiftY, shiftZ));
+        cameraTransitionActive = false;
+        enemySystem?.resetAggro();
+        playerHealth = 100;
+        callbacks.onPlayerHealthChange?.(playerHealth);
+        knockoutTimer = 0;
+      }
+    }
 
     if (kael) {
-      const input = readKaelInput();
+      const input: KaelInputState = playerHealth > 0
+        ? readKaelInput()
+        : {
+            forward: 0,
+            right: 0,
+            sprint: false,
+            jumpPressed: false,
+            sheatheTogglePressed: false,
+            skillTriggered: null,
+          };
       camera.getWorldDirection(_camForward);
       const camYaw = Math.atan2(-_camForward.x, -_camForward.z);
 
@@ -755,13 +813,17 @@ export function mountAnimeMapScene(
       const prevOneShot = kaelState.oneShotAnim;
       const prevOneShotElapsed = kaelState.oneShotElapsed;
 
+      const activeObstacles = [
+        ...destructibleRocks.getActivePlacements(),
+        ...(enemySystem?.getCollisionPlacements() ?? []),
+      ];
       kaelState = stepKaelLocomotion(
         kaelState,
         input,
         camYaw,
         dt,
-        (x, z) => groundHeightAt(x, z, currentSeed),
-        destructibleRocks.getActivePlacements(),
+        sampleWalkableGround,
+        activeObstacles,
         kael.durations,
       );
 
@@ -809,8 +871,19 @@ export function mountAnimeMapScene(
         landingCompression: kaelState.landingCompression,
         weaponState: kaelState.weaponState,
         sheatheProgress: kaelState.sheatheProgress,
-        sampleGroundY: (wx, wz) => groundHeightAt(wx, wz, currentSeed),
+        sampleGroundY: sampleWalkableGround,
       });
+
+      const waterSurface = waterSurfaceAt(kaelState.x, kaelState.z);
+      const inWater =
+        waterSurface !== null &&
+        kaelState.grounded &&
+        kaelState.heightAboveGround < 0.32 &&
+        Math.abs(kaelState.y - waterSurface) < 0.45;
+      if (inWater && !wasInWater) {
+        waterSystem?.splash(kaelState.x, kaelState.z, input.sprint ? 1.25 : 1);
+      }
+      wasInWater = inWater;
 
       // Trigger skill VFX + destructible rock strikes at synced normalized animation windows
       if (kaelState.oneShotAnim && kaelState.oneShotDuration > 0) {
@@ -828,7 +901,7 @@ export function mountAnimeMapScene(
                 kaelState.z,
                 kaelState.yaw,
                 kaelState.weaponId,
-                (wx, wz) => groundHeightAt(wx, wz, currentSeed),
+                sampleWalkableGround,
               );
             }
           });
@@ -850,6 +923,17 @@ export function mountAnimeMapScene(
               for (const ev of hitEvents) {
                 vfxSystem.emitRockImpact(ev.x, ev.y, ev.z, ev.shattered, ev.radius);
               }
+              const enemyHits = enemySystem?.applyAttackHit(
+                kaelState.x,
+                kaelState.z,
+                kaelState.yaw,
+                hitProfile.reach,
+                hitProfile.arcCos,
+                hitProfile.damage,
+              ) ?? [];
+              for (const ev of enemyHits) {
+                vfxSystem.emitEnemyImpact(ev.x, ev.y, ev.z, ev.color, ev.defeated);
+              }
             }
           });
         }
@@ -870,6 +954,43 @@ export function mountAnimeMapScene(
     }
 
     destructibleRocks.update(dt);
+    waterSystem?.update(dt);
+    if (kael && playerHealth > 0) {
+      const attacksReceived = enemySystem?.update(dt, {
+        x: kaelState.x,
+        y: kaelState.y,
+        z: kaelState.z,
+        sprinting: Math.hypot(kaelState.vx, kaelState.vz) > 3.6,
+      }) ?? 0;
+      if (attacksReceived > 0 && playerHitCooldown <= 0 && kaelState.heightAboveGround < 1.1) {
+        playerHealth = Math.max(0, playerHealth - Math.min(22, attacksReceived * 10));
+        callbacks.onPlayerHealthChange?.(playerHealth);
+        vfxSystem.emitEnemyImpact(
+          kaelState.x,
+          kaelState.y + 1.0,
+          kaelState.z,
+          0xff596e,
+          attacksReceived > 1,
+        );
+        playerHitCooldown = 0.82;
+        if (playerHealth <= 0) {
+          knockoutTimer = 1.25;
+          pressedKeys.clear();
+          jumpQueued = false;
+          sheatheToggleQueued = false;
+          skillQueued = null;
+          kaelState = {
+            ...kaelState,
+            vx: 0,
+            vz: 0,
+            oneShotAnim: null,
+            oneShotElapsed: 0,
+            oneShotDuration: 0,
+            activeSkill: null,
+          };
+        }
+      }
+    }
     vfxSystem.update(dt, camera.position);
 
     if (cameraTransitionActive) {
@@ -942,11 +1063,11 @@ export function mountAnimeMapScene(
       cameraTransitionActive = true;
     },
     triggerKaelSkill(skillId: KaelSkillSlotId) {
-      if (!kael) return;
+      if (!kael || playerHealth <= 0) return;
       skillQueued = skillId;
     },
     toggleKaelSheathe() {
-      if (!kael) return;
+      if (!kael || playerHealth <= 0) return;
       sheatheToggleQueued = true;
     },
     setKaelWeapon(weaponId: KaelWeaponId) {
