@@ -1,6 +1,6 @@
 {
   "name": "Vale Celadon — Terreno Procedural Anime",
-  "description": "Mapa pequeno procedural em estilo anime cel-shading com gramado central plano, colinas convexas ao redor, tufos de mato, flores e rochas espalhadas.",
+  "description": "Mundo procedural em estilo anime cel-shading com grande lago, rio sinuoso, colinas convexas, vila com construções, ruínas de cristal, florestas e rochas espalhadas, monstros de patrulha e o espadachim Kael controlável.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

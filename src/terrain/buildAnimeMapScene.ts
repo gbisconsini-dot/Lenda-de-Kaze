@@ -53,6 +53,7 @@ import {
 import { createKaelVfxSystem } from '../vfx/kaelVfxSystem';
 import { AnimeEnemySystem, createAnimeEnemySystem } from './animeEnemies';
 import { AnimeWaterSystem, createAnimeWaterSystem } from './animeWater';
+import { AnimeScenerySystem, createAnimeScenerySystem } from './animeScenery';
 
 export interface MapStats {
   seed: number;
@@ -344,6 +345,11 @@ export function mountAnimeMapScene(
   let waterSystem: AnimeWaterSystem | null = null;
   let enemySystem: AnimeEnemySystem | null = null;
 
+  // Landmark village/ruins and seed-driven natural scenery persist across world rebuilds.
+  const scenerySystem: AnimeScenerySystem = createAnimeScenerySystem(scene, initialSeed, {
+    isSoftwareGl,
+  });
+
   const sampleWalkableGround = (x: number, z: number) =>
     waterSurfaceAt(x, z) ?? groundHeightAt(x, z, currentSeed);
 
@@ -464,11 +470,15 @@ export function mountAnimeMapScene(
     }
 
     waterSystem = createAnimeWaterSystem(worldGroup, skyUniforms, seed);
+    scenerySystem.setSeed(seed);
     enemySystem = createAnimeEnemySystem(
       worldGroup,
       seed,
       scatter.rocks,
-      () => destructibleRocks.getActivePlacements(),
+      () => [
+        ...destructibleRocks.getActivePlacements(),
+        ...scenerySystem.getCollisionPlacements(),
+      ],
     );
 
     return {
@@ -816,6 +826,7 @@ export function mountAnimeMapScene(
       const activeObstacles = [
         ...destructibleRocks.getActivePlacements(),
         ...(enemySystem?.getCollisionPlacements() ?? []),
+        ...scenerySystem.getCollisionPlacements(),
       ];
       kaelState = stepKaelLocomotion(
         kaelState,
@@ -1100,6 +1111,7 @@ export function mountAnimeMapScene(
     },
     dispose() {
       disposed = true;
+    scenerySystem.dispose();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);

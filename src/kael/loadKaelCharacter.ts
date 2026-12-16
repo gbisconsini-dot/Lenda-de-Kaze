@@ -575,16 +575,24 @@ export async function loadKaelCharacter(options: {
   const loader = new GLTFLoader();
   const fbxLoader = new FBXLoader();
 
-  const [modelGltf, walkGltf, runGltf, jumpGltf, sheathFbx] = await Promise.all([
+  const [modelGltf, walkGltf, runGltf, jumpGltf] = await Promise.all([
     loader.loadAsync(KAEL_MODEL_URL),
     loader.loadAsync(KAEL_WALK_URL),
     loader.loadAsync(KAEL_RUN_URL),
     loader.loadAsync(KAEL_JUMP_URL),
-    fbxLoader.loadAsync(KAEL_SHEATH_URL),
   ]);
 
+  // The sheath/draw FBX is optional. It used to be part of the Promise.all above, so a
+  // missing or unreadable file rejected the whole loader and Kael never spawned at all.
+  let sheathFbx: (THREE.Group & { animations: THREE.AnimationClip[] }) | null = null;
+  try {
+    sheathFbx = await fbxLoader.loadAsync(KAEL_SHEATH_URL);
+  } catch (err) {
+    console.warn('Kael sheath clip unavailable, continuing without it:', err);
+  }
+
   const idleRefClip = modelGltf.animations.find((c) => c.name === 'sword_idle_fit');
-  const sheathClip = sheathFbx.animations[0]
+  const sheathClip = sheathFbx?.animations[0]
     ? retargetMixamoClipToKael(sheathFbx, sheathFbx.animations[0], modelGltf.scene, idleRefClip)
     : undefined;
 

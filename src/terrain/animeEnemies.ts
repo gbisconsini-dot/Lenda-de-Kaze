@@ -8,6 +8,7 @@ import {
   isWaterFootprint,
   waterSurfaceAt,
 } from './heightfield';
+import { isSceneryClearedByLandmarks } from './sceneryLayout';
 
 export interface EnemyPlayerState {
   x: number;
@@ -87,7 +88,6 @@ function toon(color: number | string, gradient: THREE.DataTexture, emissive?: nu
   return new THREE.MeshToonMaterial({
     color,
     gradientMap: gradient,
-    flatShading: true,
     emissive: emissive ?? 0x000000,
   });
 }
@@ -360,6 +360,7 @@ export function createAnimeEnemySystem(
       const candidateX = Math.cos(angle) * distance;
       const candidateZ = Math.sin(angle) * distance;
       if (isWaterFootprint(candidateX, candidateZ, 3.2)) continue;
+      if (isSceneryClearedByLandmarks(candidateX, candidateZ, 1.5)) continue;
       if (rocks.some((rock) => Math.hypot(candidateX - rock.x, candidateZ - rock.z) < rock.radius + 2.0)) continue;
       if (agents.some((agent) => Math.hypot(candidateX - agent.homeX, candidateZ - agent.homeZ) < 8.0)) continue;
       x = candidateX;

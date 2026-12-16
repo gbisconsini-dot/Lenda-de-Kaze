@@ -1,3 +1,5 @@
+import { isSceneryClearedByLandmarks } from './sceneryLayout';
+
 export const MAP_RADIUS = 66;
 export const PLAYABLE_RADIUS = 50;
 export const FLAT_CENTER_RADIUS = 9.0;
@@ -280,7 +282,13 @@ export function generateScatterPlacements(seed: number): ScatterData {
         break;
       }
     }
-    if (overlaps || isWaterFootprint(x, z, radius + 2.2)) continue;
+    if (
+      overlaps ||
+      isWaterFootprint(x, z, radius + 2.2) ||
+      isSceneryClearedByLandmarks(x, z, radius + 1.4)
+    ) {
+      continue;
+    }
 
     const y = groundHeightAt(x, z, seed);
     const subCount = 1 + Math.floor(rng() * 3);
@@ -368,7 +376,8 @@ export function generateScatterPlacements(seed: number): ScatterData {
     if (
       Math.hypot(x, z) > PLAYABLE_RADIUS + 2 ||
       isBlockedByRock(x, z, 0.35) ||
-      isWaterFootprint(x, z, 0.8)
+      isWaterFootprint(x, z, 0.8) ||
+      isSceneryClearedByLandmarks(x, z, 0.25)
     ) {
       continue;
     }
@@ -420,7 +429,8 @@ export function generateScatterPlacements(seed: number): ScatterData {
     if (
       Math.hypot(x, z) > PLAYABLE_RADIUS + 1 ||
       isBlockedByRock(x, z, 0.4) ||
-      isWaterFootprint(x, z, 0.42)
+      isWaterFootprint(x, z, 0.42) ||
+      isSceneryClearedByLandmarks(x, z, 0.2)
     ) {
       continue;
     }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   KAEL_ANIMATIONS,
   KAEL_MODEL_URL,
+  KAEL_SHEATH_URL,
   KAEL_SKILLS,
   bakeQuaternionTrackPitchX,
   createInitialKaelState,
@@ -32,7 +33,8 @@ test('bakeQuaternionTrackPitchX rotates identity keyframes cleanly around local 
 });
 
 test('all 18 animations (combat + sheath/draw + armed/unarmed walk/run/jump), 6 skills, and 2 modular weapons are configured', () => {
-  assert.equal(KAEL_MODEL_URL, '/kael/Novo%20KAEL.glb');
+  assert.equal(KAEL_MODEL_URL, '/assets/kael/kael.glb');
+  assert.equal(KAEL_SHEATH_URL, '/assets/kael/sheath-sword.fbx');
   assert.equal(KAEL_ANIMATIONS.length, 18);
   const sheath = KAEL_ANIMATIONS.find((a) => a.id === 'sheath');
   const draw = KAEL_ANIMATIONS.find((a) => a.id === 'draw');

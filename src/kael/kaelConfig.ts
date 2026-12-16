@@ -66,11 +66,11 @@ export interface KaelSkillSpec {
   accent: 'emerald' | 'sky' | 'amber' | 'rose' | 'violet' | 'teal';
 }
 
-export const KAEL_MODEL_URL = '/kael/Novo%20KAEL.glb';
-export const KAEL_WALK_URL = '/kael/Walk_Walk_Remix.glb';
-export const KAEL_RUN_URL = '/kael/Run_Anime_Run_Anime_Remix.glb';
-export const KAEL_JUMP_URL = '/kael/Jump_2_Jump_2_Remix.glb';
-export const KAEL_SHEATH_URL = '/kael/Sheath%20Sword%201.fbx';
+export const KAEL_MODEL_URL = '/assets/kael/kael.glb';
+export const KAEL_WALK_URL = '/assets/kael/walk.glb';
+export const KAEL_RUN_URL = '/assets/kael/run.glb';
+export const KAEL_JUMP_URL = '/assets/kael/jump.glb';
+export const KAEL_SHEATH_URL = '/assets/kael/sheath-sword.fbx';
 
 export const KAEL_WALK_SPEED = 2.35;
 export const KAEL_RUN_SPEED = 5.15;
